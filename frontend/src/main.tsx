@@ -20,8 +20,8 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <Toaster
           position="top-right"
           toastOptions={{
-            style: { background: '#1e1e1e', color: '#fff', border: '1px solid #2d2d2d' },
-            success: { iconTheme: { primary: '#f97316', secondary: '#fff' } },
+            style: { background: '#ffffff', color: '#1e293b', border: '1px solid #d3e8f6' },
+            success: { iconTheme: { primary: '#0e9be6', secondary: '#fff' } },
           }}
         />
       </HashRouter>

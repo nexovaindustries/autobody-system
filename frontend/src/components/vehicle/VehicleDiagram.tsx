@@ -85,7 +85,7 @@ export default function VehicleDiagram({
                 'flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg text-xs font-semibold uppercase tracking-wider transition-all duration-200 min-h-[40px]',
                 isCurrent
                   ? 'bg-brand-500 text-white shadow-lg shadow-brand-500/15 border border-brand-500'
-                  : 'text-gray-400 hover:text-gray-200 hover:bg-surface-800 border border-transparent'
+                  : 'text-slate-500 hover:text-slate-700 hover:bg-surface-800 border border-transparent'
               )}
             >
               <span>{VIEW_LABELS[v]}</span>
@@ -105,7 +105,7 @@ export default function VehicleDiagram({
       {/* SVG Diagram with realistic vehicle vector outline */}
       <div className="bg-gradient-to-b from-surface-900 to-surface-950 border border-surface-800 rounded-2xl p-6 flex flex-col items-center justify-center min-h-[380px] shadow-2xl relative overflow-hidden group">
         {/* Glow grid background */}
-        <div className="absolute inset-0 bg-[radial-gradient(#1e1e1e_1px,transparent_1px)] [background-size:16px_16px] opacity-25 pointer-events-none" />
+        <div className="absolute inset-0 bg-[radial-gradient(#bae3fd_1px,transparent_1px)] [background-size:16px_16px] opacity-25 pointer-events-none" />
 
         {view === 'top' && (
           <TopViewSVG 
@@ -131,7 +131,7 @@ export default function VehicleDiagram({
       </div>
 
       {/* Legend with gorgeous custom icons */}
-      <div className="flex gap-6 text-[11px] font-medium text-gray-400 justify-center bg-surface-900/40 border border-surface-800/40 py-2.5 rounded-xl">
+      <div className="flex gap-6 text-[11px] font-medium text-slate-500 justify-center bg-surface-900/40 border border-surface-800/40 py-2.5 rounded-xl">
         <span className="flex items-center gap-2">
           <span className="w-3.5 h-3.5 rounded-md bg-surface-900 border border-surface-700 shadow-inner" />
           Sin daños
@@ -140,7 +140,7 @@ export default function VehicleDiagram({
           <span className="w-3.5 h-3.5 rounded-md bg-brand-500/10 border border-brand-500/50 shadow-sm" />
           Con daños
         </span>
-        <span className="flex items-center gap-2 text-brand-400">
+        <span className="flex items-center gap-2 text-brand-600">
           <span className="w-3.5 h-3.5 rounded-md bg-brand-500/30 border border-brand-400 shadow-glow" />
           Zona activa
         </span>
@@ -204,13 +204,13 @@ function TopViewSVG({ zoneProps, getCount, activeZone }: ViewSVGProps) {
 
         {/* Linear Gradients for premium vehicle look */}
         <linearGradient id="body-grad" x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%" stopColor="#1e2025" />
-          <stop offset="50%" stopColor="#2c3038" />
-          <stop offset="100%" stopColor="#1e2025" />
+          <stop offset="0%" stopColor="#ffffff" />
+          <stop offset="50%" stopColor="#eaf5fd" />
+          <stop offset="100%" stopColor="#ffffff" />
         </linearGradient>
         <linearGradient id="glass-grad" x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stopColor="#16384c" stopOpacity="0.8" />
-          <stop offset="100%" stopColor="#081a24" stopOpacity="0.9" />
+          <stop offset="0%" stopColor="#bfe3f8" stopOpacity="0.9" />
+          <stop offset="100%" stopColor="#7fc4ec" stopOpacity="0.9" />
         </linearGradient>
       </defs>
 
@@ -371,8 +371,8 @@ function FrontViewSVG({ zoneProps, getCount, activeZone }: ViewSVGProps) {
     <svg viewBox="0 0 400 300" className="w-full max-w-[300px] drop-shadow-2xl" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round">
       <defs>
         <linearGradient id="grille-grad" x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stopColor="#15171c" />
-          <stop offset="100%" stopColor="#0d0e12" />
+          <stop offset="0%" stopColor="#cfe3f1" />
+          <stop offset="100%" stopColor="#a9cbe3" />
         </linearGradient>
         <linearGradient id="headlight-grad" x1="0%" y1="0%" x2="100%" y2="0%">
           <stop offset="0%" stopColor="#e2e8f0" stopOpacity="0.9" />

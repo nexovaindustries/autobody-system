@@ -174,7 +174,7 @@ export default function QuotationForm({ onSuccess }: { onSuccess?: (data: unknow
       {/* Client + Vehicle */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="card p-4">
-          <h3 className="font-semibold text-white mb-4 text-sm uppercase tracking-wider flex items-center gap-2">
+          <h3 className="font-semibold text-slate-800 mb-4 text-sm uppercase tracking-wider flex items-center gap-2">
             <span className="w-6 h-6 bg-brand-500 rounded-full flex items-center justify-center text-xs">1</span>
             Datos del Cliente
           </h3>
@@ -199,7 +199,7 @@ export default function QuotationForm({ onSuccess }: { onSuccess?: (data: unknow
         </div>
 
         <div className="card p-4">
-          <h3 className="font-semibold text-white mb-4 text-sm uppercase tracking-wider flex items-center gap-2">
+          <h3 className="font-semibold text-slate-800 mb-4 text-sm uppercase tracking-wider flex items-center gap-2">
             <span className="w-6 h-6 bg-brand-500 rounded-full flex items-center justify-center text-xs">2</span>
             Datos del Vehículo
           </h3>
@@ -244,11 +244,11 @@ export default function QuotationForm({ onSuccess }: { onSuccess?: (data: unknow
 
       {/* Vehicle Selector */}
       <div className="card p-4">
-        <h3 className="font-semibold text-white mb-4 text-sm uppercase tracking-wider flex items-center gap-2">
+        <h3 className="font-semibold text-slate-800 mb-4 text-sm uppercase tracking-wider flex items-center gap-2">
           <span className="w-6 h-6 bg-brand-500 rounded-full flex items-center justify-center text-xs">3</span>
           Selector de Zonas y Daños
           {selectedSubcomponents.length > 0 && (
-            <span className="ml-auto badge bg-brand-500/20 text-brand-300 border border-brand-500/30">
+            <span className="ml-auto badge bg-brand-500/20 text-brand-700 border border-brand-500/30">
               {selectedSubcomponents.length} subcomponente{selectedSubcomponents.length !== 1 ? 's' : ''} seleccionado{selectedSubcomponents.length !== 1 ? 's' : ''}
             </span>
           )}
@@ -277,12 +277,12 @@ export default function QuotationForm({ onSuccess }: { onSuccess?: (data: unknow
             onClick={() => setShowItemTable(p => !p)}
             className="w-full flex items-center justify-between p-4 text-left hover:bg-surface-800 rounded-xl transition-colors"
           >
-            <h3 className="font-semibold text-white text-sm uppercase tracking-wider flex items-center gap-2">
+            <h3 className="font-semibold text-slate-800 text-sm uppercase tracking-wider flex items-center gap-2">
               <span className="w-6 h-6 bg-brand-500 rounded-full flex items-center justify-center text-xs">4</span>
               Tabla de Ítems y Precios
-              <span className="badge bg-surface-700 text-gray-300">{items.length} ítem{items.length !== 1 ? 's' : ''}</span>
+              <span className="badge bg-surface-700 text-slate-600">{items.length} ítem{items.length !== 1 ? 's' : ''}</span>
             </h3>
-            {showItemTable ? <ChevronUp size={16} className="text-gray-400" /> : <ChevronDown size={16} className="text-gray-400" />}
+            {showItemTable ? <ChevronUp size={16} className="text-slate-500" /> : <ChevronDown size={16} className="text-slate-500" />}
           </button>
 
           {showItemTable && (
@@ -290,24 +290,24 @@ export default function QuotationForm({ onSuccess }: { onSuccess?: (data: unknow
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-surface-700">
-                    <th className="text-left px-4 py-3 text-xs text-gray-500 uppercase font-semibold">Zona</th>
-                    <th className="text-left px-4 py-3 text-xs text-gray-500 uppercase font-semibold">Subcomponente</th>
-                    <th className="text-left px-4 py-3 text-xs text-gray-500 uppercase font-semibold">Tipo</th>
-                    <th className="text-left px-4 py-3 text-xs text-gray-500 uppercase font-semibold">Descripción</th>
-                    <th className="text-right px-4 py-3 text-xs text-gray-500 uppercase font-semibold">M. Obra</th>
-                    <th className="text-right px-4 py-3 text-xs text-gray-500 uppercase font-semibold">Materiales</th>
-                    <th className="text-right px-4 py-3 text-xs text-gray-500 uppercase font-semibold">Subtotal</th>
+                    <th className="text-left px-4 py-3 text-xs text-slate-500 uppercase font-semibold">Zona</th>
+                    <th className="text-left px-4 py-3 text-xs text-slate-500 uppercase font-semibold">Subcomponente</th>
+                    <th className="text-left px-4 py-3 text-xs text-slate-500 uppercase font-semibold">Tipo</th>
+                    <th className="text-left px-4 py-3 text-xs text-slate-500 uppercase font-semibold">Descripción</th>
+                    <th className="text-right px-4 py-3 text-xs text-slate-500 uppercase font-semibold">M. Obra</th>
+                    <th className="text-right px-4 py-3 text-xs text-slate-500 uppercase font-semibold">Materiales</th>
+                    <th className="text-right px-4 py-3 text-xs text-slate-500 uppercase font-semibold">Subtotal</th>
                     <th className="px-4 py-3" />
                   </tr>
                 </thead>
                 <tbody>
                   {items.map((item, idx) => (
                     <tr key={`${item.zonaId}-${item.subcomponenteId}`} className="table-row">
-                      <td className="px-4 py-3 text-gray-300 text-xs">{item.zonaLabel}</td>
-                      <td className="px-4 py-3 text-gray-200 text-xs">{item.subcomponenteLabel}</td>
+                      <td className="px-4 py-3 text-slate-600 text-xs">{item.zonaLabel}</td>
+                      <td className="px-4 py-3 text-slate-700 text-xs">{item.subcomponenteLabel}</td>
                       <td className="px-4 py-3">
                         <select
-                          className="bg-surface-800 border border-surface-700 rounded px-2 py-1.5 text-xs text-gray-200 min-h-[36px]"
+                          className="bg-surface-800 border border-surface-700 rounded px-2 py-1.5 text-xs text-slate-700 min-h-[36px]"
                           value={item.tipoIntervencion}
                           onChange={e => updateItem(idx, 'tipoIntervencion', e.target.value as InterventionType)}
                         >
@@ -318,7 +318,7 @@ export default function QuotationForm({ onSuccess }: { onSuccess?: (data: unknow
                       </td>
                       <td className="px-4 py-3">
                         <input
-                          className="bg-surface-800 border border-surface-700 rounded px-2 py-1.5 text-xs text-gray-200 w-full min-h-[36px]"
+                          className="bg-surface-800 border border-surface-700 rounded px-2 py-1.5 text-xs text-slate-700 w-full min-h-[36px]"
                           value={item.descripcion}
                           onChange={e => updateItem(idx, 'descripcion', e.target.value)}
                           placeholder="Detalle adicional..."
@@ -344,11 +344,11 @@ export default function QuotationForm({ onSuccess }: { onSuccess?: (data: unknow
                           onChange={e => updateItem(idx, 'costoMateriales', e.target.value)}
                         />
                       </td>
-                      <td className="px-4 py-3 text-right text-white font-mono text-xs font-semibold">
+                      <td className="px-4 py-3 text-right text-slate-800 font-mono text-xs font-semibold">
                         S/. {((Number(item.costoManoObra) || 0) + (Number(item.costoMateriales) || 0)).toFixed(2)}
                       </td>
                       <td className="px-4 py-3">
-                        <button type="button" onClick={() => removeItem(idx)} className="text-red-500 hover:text-red-400 p-1">
+                        <button type="button" onClick={() => removeItem(idx)} className="text-red-500 hover:text-red-600 p-1">
                           <Trash2 size={14} />
                         </button>
                       </td>
@@ -360,17 +360,17 @@ export default function QuotationForm({ onSuccess }: { onSuccess?: (data: unknow
               {/* Totals */}
               <div className="flex justify-end p-4 border-t border-surface-700">
                 <div className="w-64 space-y-2">
-                  <div className="flex justify-between text-sm text-gray-400">
+                  <div className="flex justify-between text-sm text-slate-500">
                     <span>Subtotal</span>
                     <span className="font-mono">S/. {subtotal.toFixed(2)}</span>
                   </div>
-                  <div className="flex justify-between text-sm text-gray-400">
+                  <div className="flex justify-between text-sm text-slate-500">
                     <span>IGV (18%)</span>
                     <span className="font-mono">S/. {igv.toFixed(2)}</span>
                   </div>
-                  <div className="flex justify-between text-white font-bold text-lg border-t border-surface-700 pt-2">
+                  <div className="flex justify-between text-slate-800 font-bold text-lg border-t border-surface-700 pt-2">
                     <span>TOTAL</span>
-                    <span className="font-mono text-brand-400">S/. {total.toFixed(2)}</span>
+                    <span className="font-mono text-brand-600">S/. {total.toFixed(2)}</span>
                   </div>
                 </div>
               </div>
@@ -381,7 +381,7 @@ export default function QuotationForm({ onSuccess }: { onSuccess?: (data: unknow
 
       {/* Footer options */}
       <div className="card p-4">
-        <h3 className="font-semibold text-white mb-4 text-sm uppercase tracking-wider flex items-center gap-2">
+        <h3 className="font-semibold text-slate-800 mb-4 text-sm uppercase tracking-wider flex items-center gap-2">
           <span className="w-6 h-6 bg-brand-500 rounded-full flex items-center justify-center text-xs">5</span>
           Detalles Adicionales
         </h3>
@@ -407,7 +407,7 @@ export default function QuotationForm({ onSuccess }: { onSuccess?: (data: unknow
 
       {/* Submit */}
       <div className="flex items-center justify-between gap-4">
-        <p className="text-sm text-gray-500">
+        <p className="text-sm text-slate-500">
           {items.length === 0 ? 'Selecciona zonas y subcomponentes para agregar ítems' : `${items.length} ítem${items.length !== 1 ? 's' : ''} · Total: S/. ${total.toFixed(2)}`}
         </p>
         <button

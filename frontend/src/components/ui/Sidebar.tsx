@@ -30,10 +30,10 @@ export default function Sidebar() {
           </div>
           <div className="hidden lg:block overflow-hidden">
             <p className="font-black text-sm leading-tight">
-              <span className="text-white">AUTO</span>
+              <span className="text-slate-800">AUTO</span>
               <span className="text-brand-500">BODY</span>
             </p>
-            <p className="text-[10px] text-gray-500 leading-tight">Sistema de Gestión</p>
+            <p className="text-[10px] text-slate-500 leading-tight">Sistema de Gestión</p>
           </div>
         </div>
       </div>
@@ -47,8 +47,8 @@ export default function Sidebar() {
             className={({ isActive }) => clsx(
               'flex items-center gap-3 px-3 py-3 rounded-lg transition-all min-h-[44px]',
               isActive
-                ? 'bg-brand-500/15 text-brand-400 border border-brand-500/20'
-                : 'text-gray-400 hover:text-white hover:bg-surface-800'
+                ? 'bg-brand-500/15 text-brand-600 border border-brand-500/20'
+                : 'text-slate-500 hover:text-brand-700 hover:bg-surface-800'
             )}
           >
             <item.icon size={18} className="flex-shrink-0" />
@@ -60,12 +60,12 @@ export default function Sidebar() {
       {/* User */}
       <div className="p-2 border-t border-surface-800">
         <div className="px-3 py-2 hidden lg:block">
-          <p className="text-xs font-semibold text-white truncate">{user?.name}</p>
-          <p className="text-[10px] text-gray-500">{user?.role}</p>
+          <p className="text-xs font-semibold text-slate-800 truncate">{user?.name}</p>
+          <p className="text-[10px] text-slate-500">{user?.role}</p>
         </div>
         <button
           onClick={handleLogout}
-          className="flex items-center gap-3 w-full px-3 py-3 rounded-lg text-gray-400 hover:text-red-400 hover:bg-red-500/10 transition-all min-h-[44px]"
+          className="flex items-center gap-3 w-full px-3 py-3 rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-500/10 transition-all min-h-[44px]"
         >
           <LogOut size={18} className="flex-shrink-0" />
           <span className="hidden lg:block text-sm">Cerrar sesión</span>

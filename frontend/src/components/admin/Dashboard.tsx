@@ -30,12 +30,12 @@ function StatCard({ label, value, icon: Icon, sub }: { label: string; value: str
     <div className="card p-5">
       <div className="flex items-start justify-between">
         <div>
-          <p className="text-xs text-gray-500 uppercase tracking-wider">{label}</p>
-          <p className="text-3xl font-bold text-white mt-1">{value}</p>
-          {sub && <p className="text-xs text-gray-500 mt-1">{sub}</p>}
+          <p className="text-xs text-slate-500 uppercase tracking-wider">{label}</p>
+          <p className="text-3xl font-bold text-slate-800 mt-1">{value}</p>
+          {sub && <p className="text-xs text-slate-500 mt-1">{sub}</p>}
         </div>
         <div className="p-2 bg-brand-500/10 rounded-lg">
-          <Icon size={20} className="text-brand-400" />
+          <Icon size={20} className="text-brand-600" />
         </div>
       </div>
     </div>
@@ -88,9 +88,9 @@ export default function Dashboard() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Donut Chart */}
         <div className="card p-5">
-          <h3 className="font-semibold text-white mb-4">Órdenes por Estado</h3>
+          <h3 className="font-semibold text-slate-800 mb-4">Órdenes por Estado</h3>
           {chartData.length === 0 ? (
-            <div className="flex items-center justify-center h-48 text-gray-500 text-sm">Sin datos aún</div>
+            <div className="flex items-center justify-center h-48 text-slate-500 text-sm">Sin datos aún</div>
           ) : (
             <div className="flex items-center gap-6">
               <ResponsiveContainer width={160} height={160}>
@@ -99,9 +99,9 @@ export default function Dashboard() {
                     {chartData.map((entry, i) => <Cell key={i} fill={entry.color} />)}
                   </Pie>
                   <Tooltip
-                    contentStyle={{ background: '#1e1e1e', border: '1px solid #2d2d2d', borderRadius: '8px' }}
+                    contentStyle={{ background: '#ffffff', border: '1px solid #d3e8f6', borderRadius: '8px' }}
                     labelStyle={{ color: '#fff' }}
-                    itemStyle={{ color: '#e5e7eb' }}
+                    itemStyle={{ color: '#1e293b' }}
                   />
                 </PieChart>
               </ResponsiveContainer>
@@ -109,8 +109,8 @@ export default function Dashboard() {
                 {chartData.map((d, i) => (
                   <div key={i} className="flex items-center gap-2 text-xs">
                     <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ background: d.color }} />
-                    <span className="text-gray-400 flex-1 truncate">{d.name}</span>
-                    <span className="text-white font-semibold">{d.value}</span>
+                    <span className="text-slate-500 flex-1 truncate">{d.name}</span>
+                    <span className="text-slate-800 font-semibold">{d.value}</span>
                   </div>
                 ))}
               </div>
@@ -120,21 +120,21 @@ export default function Dashboard() {
 
         {/* By Aseguradora */}
         <div className="card p-5">
-          <h3 className="font-semibold text-white mb-4">Top Aseguradoras</h3>
+          <h3 className="font-semibold text-slate-800 mb-4">Top Aseguradoras</h3>
           <div className="flex flex-col gap-2">
             {(stats?.byAseguradora ?? []).length === 0 ? (
-              <p className="text-gray-500 text-sm text-center py-8">Sin datos aún</p>
+              <p className="text-slate-500 text-sm text-center py-8">Sin datos aún</p>
             ) : (
               stats?.byAseguradora.map((a, i) => {
                 const max = stats.byAseguradora[0].count;
                 const pct = Math.round((a.count / max) * 100);
                 return (
                   <div key={i} className="flex items-center gap-3">
-                    <span className="text-xs text-gray-400 w-28 truncate flex-shrink-0">{a.aseguradora}</span>
+                    <span className="text-xs text-slate-500 w-28 truncate flex-shrink-0">{a.aseguradora}</span>
                     <div className="flex-1 bg-surface-800 rounded-full h-2">
                       <div className="bg-brand-500 h-2 rounded-full" style={{ width: `${pct}%` }} />
                     </div>
-                    <span className="text-xs text-white font-semibold w-6 text-right">{a.count}</span>
+                    <span className="text-xs text-slate-800 font-semibold w-6 text-right">{a.count}</span>
                   </div>
                 );
               })

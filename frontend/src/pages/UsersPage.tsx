@@ -7,9 +7,9 @@ import { UserRole } from '@autobody/shared';
 import clsx from 'clsx';
 
 const ROLE_COLORS: Record<string, string> = {
-  ADMIN: 'text-red-400 bg-red-500/10 border-red-500/30',
-  RECEPCIONISTA: 'text-blue-400 bg-blue-500/10 border-blue-500/30',
-  TECNICO: 'text-amber-400 bg-amber-500/10 border-amber-500/30',
+  ADMIN: 'text-red-600 bg-red-500/10 border-red-500/30',
+  RECEPCIONISTA: 'text-blue-600 bg-blue-500/10 border-blue-500/30',
+  TECNICO: 'text-amber-600 bg-amber-500/10 border-amber-500/30',
 };
 
 const ROLE_ICONS: Record<string, React.ElementType> = {
@@ -38,9 +38,9 @@ function CreateUserModal({ onClose }: { onClose: () => void }) {
   });
 
   return (
-    <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
+    <div className="fixed inset-0 bg-slate-900/40 flex items-center justify-center z-50 p-4">
       <div className="card w-full max-w-md p-6">
-        <h3 className="font-bold text-white mb-4">Nuevo Usuario</h3>
+        <h3 className="font-bold text-slate-800 mb-4">Nuevo Usuario</h3>
         <div className="flex flex-col gap-3">
           <div>
             <label className="label">Nombre completo</label>
@@ -97,8 +97,8 @@ export default function UsersPage() {
     <div className="p-6">
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-white">Usuarios del Sistema</h1>
-          <p className="text-gray-500 text-sm mt-1">{users.length} usuario{users.length !== 1 ? 's' : ''} registrado{users.length !== 1 ? 's' : ''}</p>
+          <h1 className="text-2xl font-bold text-slate-800">Usuarios del Sistema</h1>
+          <p className="text-slate-500 text-sm mt-1">{users.length} usuario{users.length !== 1 ? 's' : ''} registrado{users.length !== 1 ? 's' : ''}</p>
         </div>
         <button onClick={() => setShowCreate(true)} className="btn-primary gap-2">
           <Plus size={16} />
@@ -121,15 +121,15 @@ export default function UsersPage() {
                   className={clsx(
                     'text-xs px-2 py-1 rounded border transition-all',
                     user.active
-                      ? 'border-red-500/30 text-red-400 hover:bg-red-500/10'
-                      : 'border-green-500/30 text-green-400 hover:bg-green-500/10'
+                      ? 'border-red-500/30 text-red-600 hover:bg-red-500/10'
+                      : 'border-green-500/30 text-green-600 hover:bg-green-500/10'
                   )}
                 >
                   {user.active ? 'Desactivar' : 'Activar'}
                 </button>
               </div>
-              <p className="font-semibold text-white">{user.name}</p>
-              <p className="text-gray-500 text-sm">{user.email}</p>
+              <p className="font-semibold text-slate-800">{user.name}</p>
+              <p className="text-slate-500 text-sm">{user.email}</p>
             </div>
           );
         })}

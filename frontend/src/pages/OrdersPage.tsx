@@ -5,8 +5,8 @@ export default function OrdersPage() {
   return (
     <div className="p-6">
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-white">Órdenes de Trabajo</h1>
-        <p className="text-gray-500 text-sm mt-1">Gestión y seguimiento de reparaciones activas</p>
+        <h1 className="text-2xl font-bold text-slate-800">Órdenes de Trabajo</h1>
+        <p className="text-slate-500 text-sm mt-1">Gestión y seguimiento de reparaciones activas</p>
       </div>
       <OrderList />
     </div>

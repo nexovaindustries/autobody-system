@@ -14,10 +14,10 @@ const STATUS_ORDER: OrderStatus[] = [
 ];
 
 const STAGE_COLORS: Record<string, string> = {
-  RECEPCION: 'text-blue-400 bg-blue-500/10 border-blue-500/30',
-  EN_REPARACION: 'text-amber-400 bg-amber-500/10 border-amber-500/30',
-  LISTO_ENTREGA: 'text-green-400 bg-green-500/10 border-green-500/30',
-  COMPLETADO: 'text-gray-400 bg-gray-500/10 border-gray-500/30',
+  RECEPCION: 'text-blue-600 bg-blue-500/10 border-blue-500/30',
+  EN_REPARACION: 'text-amber-600 bg-amber-500/10 border-amber-500/30',
+  LISTO_ENTREGA: 'text-green-600 bg-green-500/10 border-green-500/30',
+  COMPLETADO: 'text-slate-500 bg-gray-500/10 border-gray-500/30',
 };
 
 interface Order {
@@ -67,10 +67,10 @@ function StatusModal({ order, onClose }: StatusModalProps) {
   });
 
   return (
-    <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
+    <div className="fixed inset-0 bg-slate-900/40 flex items-center justify-center z-50 p-4">
       <div className="card w-full max-w-md p-6 max-h-[90vh] overflow-y-auto">
-        <h3 className="font-bold text-white mb-1">Cambiar Estado / Asignar Técnico</h3>
-        <p className="text-gray-400 text-sm mb-4">
+        <h3 className="font-bold text-slate-800 mb-1">Cambiar Estado / Asignar Técnico</h3>
+        <p className="text-slate-500 text-sm mb-4">
           {order.vehiculo.placa} · {order.cliente.nombre}
         </p>
 
@@ -84,8 +84,8 @@ function StatusModal({ order, onClose }: StatusModalProps) {
                 className={clsx(
                   'text-left px-3 py-2 rounded-lg text-xs border transition-all min-h-[36px]',
                   newStatus === s
-                    ? 'bg-brand-500/20 border-brand-500 text-white'
-                    : 'bg-surface-800 border-surface-700 text-gray-300 hover:border-surface-600'
+                    ? 'bg-brand-500/20 border-brand-500 text-slate-800'
+                    : 'bg-surface-800 border-surface-700 text-slate-600 hover:border-surface-600'
                 )}
               >
                 {ORDER_STATUS_LABELS[s]}
@@ -152,7 +152,7 @@ export default function OrderList() {
       {/* Filters */}
       <div className="flex gap-3 flex-wrap">
         <div className="relative flex-1 min-w-[200px]">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
           <input
             className="input pl-9"
             placeholder="Buscar por código, cliente o placa..."
@@ -171,7 +171,7 @@ export default function OrderList() {
       </div>
 
       {/* Count */}
-      <p className="text-xs text-gray-500">{total} orden{total !== 1 ? 'es' : ''} encontrada{total !== 1 ? 's' : ''}</p>
+      <p className="text-xs text-slate-500">{total} orden{total !== 1 ? 'es' : ''} encontrada{total !== 1 ? 's' : ''}</p>
 
       {/* Table */}
       <div className="card overflow-hidden">
@@ -179,12 +179,12 @@ export default function OrderList() {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-surface-700">
-                <th className="text-left px-4 py-3 text-xs text-gray-500 uppercase font-semibold">Código</th>
-                <th className="text-left px-4 py-3 text-xs text-gray-500 uppercase font-semibold">Cliente</th>
-                <th className="text-left px-4 py-3 text-xs text-gray-500 uppercase font-semibold">Vehículo</th>
-                <th className="text-left px-4 py-3 text-xs text-gray-500 uppercase font-semibold">Estado</th>
-                <th className="text-left px-4 py-3 text-xs text-gray-500 uppercase font-semibold">Técnico</th>
-                <th className="text-left px-4 py-3 text-xs text-gray-500 uppercase font-semibold">Ingreso</th>
+                <th className="text-left px-4 py-3 text-xs text-slate-500 uppercase font-semibold">Código</th>
+                <th className="text-left px-4 py-3 text-xs text-slate-500 uppercase font-semibold">Cliente</th>
+                <th className="text-left px-4 py-3 text-xs text-slate-500 uppercase font-semibold">Vehículo</th>
+                <th className="text-left px-4 py-3 text-xs text-slate-500 uppercase font-semibold">Estado</th>
+                <th className="text-left px-4 py-3 text-xs text-slate-500 uppercase font-semibold">Técnico</th>
+                <th className="text-left px-4 py-3 text-xs text-slate-500 uppercase font-semibold">Ingreso</th>
                 <th className="px-4 py-3" />
               </tr>
             </thead>
@@ -200,7 +200,7 @@ export default function OrderList() {
               )}
               {!isLoading && orders.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-4 py-12 text-center text-gray-500">
+                  <td colSpan={7} className="px-4 py-12 text-center text-slate-500">
                     No se encontraron órdenes
                   </td>
                 </tr>
@@ -210,15 +210,15 @@ export default function OrderList() {
                 return (
                   <tr key={order.id} className="table-row">
                     <td className="px-4 py-3">
-                      <span className="font-mono text-brand-400 font-semibold">{order.codigoSeguimiento}</span>
+                      <span className="font-mono text-brand-600 font-semibold">{order.codigoSeguimiento}</span>
                     </td>
                     <td className="px-4 py-3">
-                      <p className="text-white">{order.cliente.nombre}</p>
-                      <p className="text-gray-500 text-xs">{order.cliente.telefono}</p>
+                      <p className="text-slate-800">{order.cliente.nombre}</p>
+                      <p className="text-slate-500 text-xs">{order.cliente.telefono}</p>
                     </td>
                     <td className="px-4 py-3">
-                      <p className="font-mono text-white">{order.vehiculo.placa}</p>
-                      <p className="text-gray-500 text-xs">{order.vehiculo.marca} {order.vehiculo.modelo}</p>
+                      <p className="font-mono text-slate-800">{order.vehiculo.placa}</p>
+                      <p className="text-slate-500 text-xs">{order.vehiculo.marca} {order.vehiculo.modelo}</p>
                     </td>
                     <td className="px-4 py-3">
                       <span className={clsx('badge border', STAGE_COLORS[stage])}>
@@ -226,16 +226,16 @@ export default function OrderList() {
                         {ORDER_STATUS_LABELS[order.status]}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-gray-400 text-xs">
+                    <td className="px-4 py-3 text-slate-500 text-xs">
                       {order.tecnico?.name ?? '—'}
                     </td>
-                    <td className="px-4 py-3 text-gray-500 text-xs">
+                    <td className="px-4 py-3 text-slate-500 text-xs">
                       {format(new Date(order.createdAt), 'dd/MM/yy', { locale: es })}
                     </td>
                     <td className="px-4 py-3">
                       <button
                         onClick={() => setSelectedOrder(order)}
-                        className="btn-ghost p-2 rounded-lg text-gray-400 hover:text-white"
+                        className="btn-ghost p-2 rounded-lg text-slate-500 hover:text-brand-700"
                       >
                         <ChevronRight size={16} />
                       </button>
@@ -253,7 +253,7 @@ export default function OrderList() {
             <button disabled={page === 1} onClick={() => setPage(p => p - 1)} className="btn-secondary px-3 py-2 text-sm disabled:opacity-40">
               ← Anterior
             </button>
-            <span className="flex items-center px-4 text-sm text-gray-400">
+            <span className="flex items-center px-4 text-sm text-slate-500">
               {page} / {totalPages}
             </span>
             <button disabled={page === totalPages} onClick={() => setPage(p => p + 1)} className="btn-secondary px-3 py-2 text-sm disabled:opacity-40">

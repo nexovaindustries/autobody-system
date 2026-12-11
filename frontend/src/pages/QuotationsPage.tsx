@@ -69,8 +69,8 @@ export default function QuotationsPage() {
             ← Volver
           </button>
           <div>
-            <h1 className="text-xl font-bold text-white">Nueva Proforma</h1>
-            <p className="text-gray-500 text-sm">Selecciona zonas y configura los precios</p>
+            <h1 className="text-xl font-bold text-slate-800">Nueva Proforma</h1>
+            <p className="text-slate-500 text-sm">Selecciona zonas y configura los precios</p>
           </div>
         </div>
         <QuotationForm onSuccess={(newQ: any) => { 
@@ -90,8 +90,8 @@ export default function QuotationsPage() {
     <div className="p-6">
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-white">Proformas</h1>
-          <p className="text-gray-500 text-sm mt-1">{data?.data?.total ?? 0} proformas en total</p>
+          <h1 className="text-2xl font-bold text-slate-800">Proformas</h1>
+          <p className="text-slate-500 text-sm mt-1">{data?.data?.total ?? 0} proformas en total</p>
         </div>
         <button onClick={() => setShowForm(true)} className="btn-primary gap-2">
           <Plus size={16} />
@@ -101,7 +101,7 @@ export default function QuotationsPage() {
 
       <div className="flex gap-3 mb-4">
         <div className="relative flex-1 min-w-[200px]">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
           <input
             className="input pl-9"
             placeholder="Buscar por número, cliente o placa..."
@@ -116,21 +116,21 @@ export default function QuotationsPage() {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-surface-700">
-                <th className="text-left px-4 py-3 text-xs text-gray-500 uppercase font-semibold">N° Proforma</th>
-                <th className="text-left px-4 py-3 text-xs text-gray-500 uppercase font-semibold">Cliente</th>
-                <th className="text-left px-4 py-3 text-xs text-gray-500 uppercase font-semibold">Vehículo</th>
-                <th className="text-left px-4 py-3 text-xs text-gray-500 uppercase font-semibold">Aseguradora</th>
-                <th className="text-right px-4 py-3 text-xs text-gray-500 uppercase font-semibold">Total</th>
-                <th className="text-left px-4 py-3 text-xs text-gray-500 uppercase font-semibold">Estado</th>
-                <th className="text-left px-4 py-3 text-xs text-gray-500 uppercase font-semibold">Fecha</th>
+                <th className="text-left px-4 py-3 text-xs text-slate-500 uppercase font-semibold">N° Proforma</th>
+                <th className="text-left px-4 py-3 text-xs text-slate-500 uppercase font-semibold">Cliente</th>
+                <th className="text-left px-4 py-3 text-xs text-slate-500 uppercase font-semibold">Vehículo</th>
+                <th className="text-left px-4 py-3 text-xs text-slate-500 uppercase font-semibold">Aseguradora</th>
+                <th className="text-right px-4 py-3 text-xs text-slate-500 uppercase font-semibold">Total</th>
+                <th className="text-left px-4 py-3 text-xs text-slate-500 uppercase font-semibold">Estado</th>
+                <th className="text-left px-4 py-3 text-xs text-slate-500 uppercase font-semibold">Fecha</th>
                 <th className="px-4 py-3" />
               </tr>
             </thead>
             <tbody>
               {quotations.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="text-center py-12 text-gray-500">
-                    No se encontraron proformas. <button onClick={() => setShowForm(true)} className="text-brand-400 hover:underline">Crear la primera</button>
+                  <td colSpan={8} className="text-center py-12 text-slate-500">
+                    No se encontraron proformas. <button onClick={() => setShowForm(true)} className="text-brand-600 hover:underline">Crear la primera</button>
                   </td>
                 </tr>
               )}
@@ -141,28 +141,28 @@ export default function QuotationsPage() {
               }) => (
                 <tr key={q.id} className="table-row">
                   <td className="px-4 py-3">
-                    <span className="font-mono text-brand-400 font-semibold">{q.numero}</span>
+                    <span className="font-mono text-brand-600 font-semibold">{q.numero}</span>
                   </td>
-                  <td className="px-4 py-3 text-gray-200">{q.cliente.nombre}</td>
+                  <td className="px-4 py-3 text-slate-700">{q.cliente.nombre}</td>
                   <td className="px-4 py-3">
                     <span className="font-mono">{q.vehiculo.placa}</span>
-                    <span className="text-gray-500 text-xs ml-2">{q.vehiculo.marca} {q.vehiculo.modelo}</span>
+                    <span className="text-slate-500 text-xs ml-2">{q.vehiculo.marca} {q.vehiculo.modelo}</span>
                   </td>
-                  <td className="px-4 py-3 text-gray-400 text-xs">{q.aseguradora}</td>
-                  <td className="px-4 py-3 text-right font-mono font-semibold text-white">
+                  <td className="px-4 py-3 text-slate-500 text-xs">{q.aseguradora}</td>
+                  <td className="px-4 py-3 text-right font-mono font-semibold text-slate-800">
                     S/. {Number(q.total).toFixed(2)}
                   </td>
                   <td className="px-4 py-3">
                     <span className={clsx(
                       'badge border',
                       q.aprobada
-                        ? 'text-green-400 bg-green-500/10 border-green-500/30'
-                        : 'text-gray-400 bg-surface-800 border-surface-600'
+                        ? 'text-green-600 bg-green-500/10 border-green-500/30'
+                        : 'text-slate-500 bg-surface-800 border-surface-600'
                     )}>
                       {q.aprobada ? <><CheckCircle size={11} /> Aprobada</> : <><Clock size={11} /> Pendiente</>}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-gray-500 text-xs">
+                  <td className="px-4 py-3 text-slate-500 text-xs">
                     {format(new Date(q.createdAt), 'dd/MM/yy', { locale: es })}
                   </td>
                   <td className="px-4 py-3 text-right">
@@ -175,7 +175,7 @@ export default function QuotationsPage() {
                             }
                           }}
                           disabled={approveMutation.isPending}
-                          className="btn-ghost p-2 rounded-lg text-green-400 hover:text-green-300 hover:bg-green-500/10"
+                          className="btn-ghost p-2 rounded-lg text-green-600 hover:text-green-700 hover:bg-green-500/10"
                           title="Aprobar y Crear Orden"
                         >
                           <CheckCircle size={15} />
@@ -183,7 +183,7 @@ export default function QuotationsPage() {
                       )}
                       <button
                         onClick={() => handlePrint(q.id)}
-                        className="btn-ghost p-2 rounded-lg text-brand-400 hover:text-brand-300 hover:bg-surface-800"
+                        className="btn-ghost p-2 rounded-lg text-brand-600 hover:text-brand-700 hover:bg-surface-800"
                         title="Imprimir Proforma"
                       >
                         <Printer size={15} />
@@ -199,7 +199,7 @@ export default function QuotationsPage() {
         {totalPages > 1 && (
           <div className="flex justify-center gap-2 p-4 border-t border-surface-700">
             <button disabled={page === 1} onClick={() => setPage(p => p - 1)} className="btn-secondary px-3 py-2 text-sm disabled:opacity-40">← Anterior</button>
-            <span className="flex items-center px-4 text-sm text-gray-400">{page} / {totalPages}</span>
+            <span className="flex items-center px-4 text-sm text-slate-500">{page} / {totalPages}</span>
             <button disabled={page === totalPages} onClick={() => setPage(p => p + 1)} className="btn-secondary px-3 py-2 text-sm disabled:opacity-40">Siguiente →</button>
           </div>
         )}
