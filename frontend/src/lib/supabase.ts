@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 
-const supabaseUrl = 'https://fycpisrqndcphhnribzo.supabase.co';
+const supabaseUrl = (import.meta as any).env?.VITE_SUPABASE_URL || 'https://fycpisrqndcphhnribzo.supabase.co';
 const getAnonKey = () => {
   return (import.meta as any).env?.VITE_SUPABASE_ANON_KEY || localStorage.getItem('SUPABASE_ANON_KEY') || 'placeholder-anon-key-please-configure';
 };

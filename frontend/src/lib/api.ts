@@ -1,9 +1,5 @@
 import { supabase } from './supabase';
-import bcrypt from 'bcryptjs';
 import { mergeBaremo, redondear2 } from './baremo';
-
-// Placa sin guiones ni espacios, en mayúsculas: "aqp-234" y "AQP 234" -> "AQP234"
-const normalizarPlaca = (placa: string) => (placa || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 // Helper to simulate network latency
 const delay = (ms = 100) => new Promise(resolve => setTimeout(resolve, ms));
@@ -20,24 +16,79 @@ const generateUUID = (): string => {
   });
 };
 
-// Helper to decode a simulated token to get user id
-const getUserIdFromSession = () => {
-  const token = localStorage.getItem('token');
-  if (!token) return null;
-  try {
-    const payload = JSON.parse(atob(token.split('.')[1]));
-    return payload.id;
-  } catch {
-    return localStorage.getItem('token_user_id'); // fallback
-  }
+// Id del usuario con sesión (Supabase Auth). Es el mismo id de public.users.
+const getUserIdFromSession = async (): Promise<string | null> => {
+  const { data } = await supabase.auth.getSession();
+  return data.session?.user?.id ?? null;
 };
 
-// Helper to generate a fake JWT token
-const generateFakeJWT = (payload: any) => {
-  const header = btoa(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
-  const body = btoa(JSON.stringify(payload));
-  const signature = 'fake-signature';
-  return `${header}.${body}.${signature}`;
+// Llama a la Edge Function "usuarios" (alta y cambios de usuarios; solo ADMIN)
+const invocarUsuarios = async (body: any) => {
+  const { data, error } = await supabase.functions.invoke('usuarios', { body });
+  if (error) {
+    let msg = error.message;
+    try { msg = (await (error as any).context.json()).error || msg; } catch { /* sin cuerpo */ }
+    return { data: { success: false, error: msg } };
+  }
+  return { data };
+};
+
+// Arma la respuesta del portal a partir de lo que devuelve la función seguimiento()
+const construirSeguimiento = (order: any) => {
+  const ORDER_STATUS_LABELS: Record<string, string> = {
+    RECIBIDO: 'Recibido',
+    EN_EVALUACION: 'En Evaluación',
+    ESPERANDO_REPUESTOS: 'Esperando Repuestos',
+    EN_PLANCHADO: 'En Planchado',
+    EN_PINTURA: 'En Pintura',
+    EN_CONTROL_CALIDAD: 'Control de Calidad',
+    LISTO: 'Listo para Entrega',
+    ENTREGADO: 'Entregado',
+  };
+  const ORDER_STATUS_TO_STAGE: Record<string, string> = {
+    RECIBIDO: 'RECEPCION',
+    EN_EVALUACION: 'RECEPCION',
+    ESPERANDO_REPUESTOS: 'RECEPCION',
+    EN_PLANCHADO: 'EN_REPARACION',
+    EN_PINTURA: 'EN_REPARACION',
+    EN_CONTROL_CALIDAD: 'EN_REPARACION',
+    LISTO: 'LISTO_ENTREGA',
+    ENTREGADO: 'COMPLETADO',
+  };
+  const stage = ORDER_STATUS_TO_STAGE[order.status] || 'RECEPCION';
+  const stages = [
+    { id: 'RECEPCION', label: 'Recepción', emoji: '🔴', description: 'Vehículo recibido en el taller',
+      active: stage === 'RECEPCION', completed: ['EN_REPARACION', 'LISTO_ENTREGA', 'COMPLETADO'].includes(stage) },
+    { id: 'EN_REPARACION', label: 'En Reparación', emoji: '🟡', description: 'Trabajos de reparación en proceso',
+      active: stage === 'EN_REPARACION', completed: ['LISTO_ENTREGA', 'COMPLETADO'].includes(stage) },
+    { id: 'LISTO_ENTREGA', label: 'Listo para Entrega', emoji: '🟢', description: 'Reparación completada, listo para recoger',
+      active: stage === 'LISTO_ENTREGA', completed: stage === 'COMPLETADO' },
+  ];
+  const logs = [...(order.statusLogs || [])].sort((a: any, b: any) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+  return {
+    codigo: order.codigoSeguimiento,
+    status: order.status,
+    statusLabel: ORDER_STATUS_LABELS[order.status] || order.status,
+    stage,
+    stages,
+    isWaitingParts: order.status === 'ESPERANDO_REPUESTOS',
+    mensajeCliente: order.mensajeCliente,
+    fechaIngreso: order.createdAt,
+    fechaEstimadaEntrega: order.fechaEstimadaEntrega,
+    ultimaActualizacion: order.updatedAt,
+    vehiculo: {
+      placa: order.vehiculo?.placa,
+      descripcion: `${order.vehiculo?.marca ?? ''} ${order.vehiculo?.modelo ?? ''}`.trim(),
+      color: order.vehiculo?.color,
+    },
+    cliente: { nombre: order.cliente?.nombre },
+    historial: logs.map((log: any) => ({
+      status: log.status,
+      statusLabel: ORDER_STATUS_LABELS[log.status] || log.status,
+      mensaje: log.mensaje,
+      fecha: log.createdAt,
+    })),
+  };
 };
 
 // Dummy interceptor structure to prevent frontend errors
@@ -106,7 +157,7 @@ class ApiMockClient {
 
     // 1. GET /auth/me
     if (path === '/auth/me') {
-      const userId = getUserIdFromSession();
+      const userId = await getUserIdFromSession();
       if (!userId) {
         return { data: { success: false, error: 'No autorizado' } };
       }
@@ -409,145 +460,22 @@ class ApiMockClient {
       };
     }
 
-    // 8. GET /tracking/:codigo
-    if (path.startsWith('/tracking/') || path.startsWith('/api/tracking/')) {
-      const parts = path.split('/');
-      const codigo = parts[parts.length - 1].toUpperCase().trim();
-      
-      const { data: order, error } = await supabase
-        .from('orders')
-        .select(`
-          *,
-          cliente:customers(nombre, telefono),
-          vehiculo:vehicles(placa, marca, modelo, color),
-          statusLogs:order_status_logs(*)
-        `)
-        .eq('codigoSeguimiento', codigo)
-        .single();
-
-      if (error || !order) {
-        return { data: { success: false, error: 'Código de seguimiento no encontrado' } };
-      }
-
-      // Sort statusLogs asc by createdAt
-      if (order.statusLogs) {
-        order.statusLogs.sort((a: any, b: any) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
-      }
-
-      // Map OrderStatus to stages matching backend tracking.ts
-      // In @autobody/shared, we have maps, but let's re-implement for security.
-      const ORDER_STATUS_LABELS: Record<string, string> = {
-        RECIBIDO: 'Recibido',
-        EN_EVALUACION: 'En Evaluación',
-        ESPERANDO_REPUESTOS: 'Esperando Repuestos',
-        EN_PLANCHADO: 'En Planchado',
-        EN_PINTURA: 'En Pintura',
-        EN_CONTROL_CALIDAD: 'Control de Calidad',
-        LISTO: 'Listo para Entrega',
-        ENTREGADO: 'Entregado',
-      };
-
-      const ORDER_STATUS_TO_STAGE: Record<string, string> = {
-        RECIBIDO: 'RECEPCION',
-        EN_EVALUACION: 'RECEPCION',
-        ESPERANDO_REPUESTOS: 'RECEPCION',
-        EN_PLANCHADO: 'EN_REPARACION',
-        EN_PINTURA: 'EN_REPARACION',
-        EN_CONTROL_CALIDAD: 'EN_REPARACION',
-        LISTO: 'LISTO_ENTREGA',
-        ENTREGADO: 'COMPLETADO',
-      };
-
-      const stage = ORDER_STATUS_TO_STAGE[order.status] || 'RECEPCION';
-
-      const stages = [
-        {
-          id: 'RECEPCION',
-          label: 'Recepción',
-          emoji: '🔴',
-          description: 'Vehículo recibido en el taller',
-          active: stage === 'RECEPCION',
-          completed: ['EN_REPARACION', 'LISTO_ENTREGA', 'COMPLETADO'].includes(stage),
-        },
-        {
-          id: 'EN_REPARACION',
-          label: 'En Reparación',
-          emoji: '🟡',
-          description: 'Trabajos de reparación en proceso',
-          active: stage === 'EN_REPARACION',
-          completed: ['LISTO_ENTREGA', 'COMPLETADO'].includes(stage),
-        },
-        {
-          id: 'LISTO_ENTREGA',
-          label: 'Listo para Entrega',
-          emoji: '🟢',
-          description: 'Reparación completada, listo para recoger',
-          active: stage === 'LISTO_ENTREGA',
-          completed: stage === 'COMPLETADO',
-        },
-      ];
-
-      return {
-        data: {
-          success: true,
-          data: {
-            codigo: order.codigoSeguimiento,
-            status: order.status,
-            statusLabel: ORDER_STATUS_LABELS[order.status] || order.status,
-            stage,
-            stages,
-            isWaitingParts: order.status === 'ESPERANDO_REPUESTOS',
-            mensajeCliente: order.mensajeCliente,
-            fechaIngreso: order.createdAt,
-            fechaEstimadaEntrega: order.fechaEstimadaEntrega,
-            ultimaActualizacion: order.updatedAt,
-            vehiculo: {
-              placa: order.vehiculo.placa,
-              descripcion: `${order.vehiculo.marca} ${order.vehiculo.modelo}`,
-              color: order.vehiculo.color,
-            },
-            cliente: { nombre: order.cliente.nombre },
-            historial: (order.statusLogs || []).map((log: any) => ({
-              status: log.status,
-              statusLabel: ORDER_STATUS_LABELS[log.status] || log.status,
-              mensaje: log.mensaje,
-              fecha: log.createdAt,
-            })),
-          }
-        }
-      };
-    }
-
-    // 9. GET /settings/baremo  (baremo de horas hombre + valor hora)
+    // 8. GET /settings/baremo  (baremo de horas hombre + valor hora)
     if (path === '/settings/baremo') {
       const { data: row, error } = await supabase.from('settings').select('value').eq('key', 'baremo_hh').maybeSingle();
       if (error) throw new Error(error.message);
       return { data: { success: true, data: mergeBaremo(row?.value as any) } };
     }
 
-    // 10. GET /tracking-placa?placa=...&dni=...  (portal del cliente)
+    // 9. GET /tracking-placa?placa=...&dni=...  (portal del cliente, sin sesión)
     if (path === '/tracking-placa' || path === '/api/tracking-placa') {
-      const placa = normalizarPlaca(String(params.placa || parsedUrl.searchParams.get('placa') || ''));
-      const dni = String(params.dni || parsedUrl.searchParams.get('dni') || '').replace(/s/g, '');
-      const noEncontrado = { data: { success: false, error: 'No encontramos un vehículo con esa placa y DNI/RUC' } };
-      if (!placa || !dni) return noEncontrado;
-
-      const { data: clientes } = await supabase.from('customers').select('id').eq('dni_ruc', dni);
-      const clienteIds = (clientes || []).map((c: any) => c.id);
-      if (clienteIds.length === 0) return noEncontrado;
-
-      const { data: ordenes } = await supabase
-        .from('orders')
-        .select('codigoSeguimiento, status, createdAt, vehiculo:vehicles(placa)')
-        .in('clienteId', clienteIds)
-        .order('createdAt', { ascending: false });
-
-      const delVehiculo = (ordenes || []).filter((o: any) => normalizarPlaca(o.vehiculo?.placa) === placa);
-      if (delVehiculo.length === 0) return noEncontrado;
-
-      // La orden en curso si hay una; si todas están entregadas, la más reciente
-      const orden = delVehiculo.find((o: any) => o.status !== 'ENTREGADO') || delVehiculo[0];
-      return this._get(`/tracking/${encodeURIComponent(orden.codigoSeguimiento)}`);
+      const placa = String(params.placa || parsedUrl.searchParams.get('placa') || '');
+      const dni = String(params.dni || parsedUrl.searchParams.get('dni') || '');
+      const { data: orden, error } = await supabase.rpc('seguimiento', { p_placa: placa, p_dni: dni });
+      if (error || !orden) {
+        return { data: { success: false, error: 'No encontramos un vehículo con esa placa y DNI/RUC' } };
+      }
+      return { data: { success: true, data: construirSeguimiento(orden) } };
     }
 
     throw new Error(`Endpoint GET desconodido: ${path}`);
@@ -565,105 +493,60 @@ class ApiMockClient {
     const parsedUrl = new URL(url, 'http://dummy-base-api.com');
     const path = parsedUrl.pathname;
 
-    // 1. POST /auth/login
+    // 1. POST /auth/login  (Supabase Auth)
     if (path === '/auth/login') {
       const { email, password } = data || {};
       if (!email || !password) {
         return { data: { success: false, error: 'Datos inválidos' } };
       }
 
-      // Fetch user from Supabase
-      const { data: user, error } = await supabase
+      const { data: auth, error } = await supabase.auth.signInWithPassword({
+        email: String(email).trim().toLowerCase(),
+        password,
+      });
+      if (error || !auth.session) {
+        return { data: { success: false, error: 'Credenciales incorrectas' } };
+      }
+
+      const { data: user } = await supabase
         .from('users')
-        .select('*')
-        .eq('email', email)
-        .single();
+        .select('id, name, email, role, active')
+        .eq('id', auth.user.id)
+        .maybeSingle();
 
-      if (error || !user || !user.active) {
-        return { data: { success: false, error: 'Credenciales incorrectas' } };
+      if (!user || !user.active) {
+        await supabase.auth.signOut();
+        return { data: { success: false, error: 'Usuario inactivo o sin acceso al sistema' } };
       }
-
-      // Verify bcrypt hash
-      const validPassword = bcrypt.compareSync(password, user.password);
-      if (!validPassword) {
-        return { data: { success: false, error: 'Credenciales incorrectas' } };
-      }
-
-      const payload = { id: user.id, email: user.email, role: user.role, name: user.name };
-      const token = generateFakeJWT(payload);
-      const refreshToken = 'fake-refresh-token';
-
-      // Save user ID to localStorage for session management
-      localStorage.setItem('token_user_id', user.id);
 
       return {
         data: {
           success: true,
           data: {
             user: { id: user.id, name: user.name, email: user.email, role: user.role },
-            token,
-            refreshToken
+            token: auth.session.access_token,
+            refreshToken: auth.session.refresh_token,
           }
         }
       };
     }
 
-    // 2. POST /auth/refresh
+    // 2. POST /auth/refresh  (Supabase renueva la sesión solo; esto la fuerza)
     if (path === '/auth/refresh') {
-      const { refreshToken } = data || {};
-      if (!refreshToken) {
-        return { data: { success: false, error: 'Token requerido' } };
-      }
-      const userId = localStorage.getItem('token_user_id');
-      if (!userId) {
+      const { data: r, error } = await supabase.auth.refreshSession();
+      if (error || !r.session) {
         return { data: { success: false, error: 'Sesión expirada' } };
       }
-      const { data: user } = await supabase.from('users').select('*').eq('id', userId).single();
-      if (!user) {
-        return { data: { success: false, error: 'Usuario no encontrado' } };
-      }
-      const payload = { id: user.id, email: user.email, role: user.role, name: user.name };
-      return {
-        data: {
-          success: true,
-          data: {
-            token: generateFakeJWT(payload),
-            refreshToken: 'fake-refresh-token'
-          }
-        }
-      };
+      return { data: { success: true, data: { token: r.session.access_token, refreshToken: r.session.refresh_token } } };
     }
 
-    // 3. POST /users
+    // 3. POST /users  (Edge Function: crea la cuenta y su fila en public.users)
     if (path === '/users') {
       const { name, email, password, role } = data || {};
       if (!name || !email || !password || !role) {
         return { data: { success: false, error: 'Datos inválidos' } };
       }
-
-      // Check existing
-      const { data: existing } = await supabase.from('users').select('id').eq('email', email).maybeSingle();
-      if (existing) {
-        return { data: { success: false, error: 'Email ya registrado' } };
-      }
-
-      const hashedPassword = bcrypt.hashSync(password, 10);
-      const { data: createdUser, error } = await supabase
-        .from('users')
-        .insert({
-          id: generateUUID(),
-          name,
-          email,
-          password: hashedPassword,
-          role,
-          active: true,
-          updatedAt: new Date().toISOString()
-        })
-        .select('id, name, email, role, active, createdAt')
-        .single();
-
-      if (error) throw new Error(error.message);
-      return { data: { success: true, data: createdUser } };
+      return invocarUsuarios({ action: 'create', name, email, password, role });
     }
 
     // 4. POST /quotations
@@ -745,7 +628,7 @@ class ApiMockClient {
       const currentYear = new Date().getFullYear();
       const numero = `COT-${currentYear}-${String((count || 0) + 1).padStart(4, '0')}`;
 
-      const createdById = getUserIdFromSession();
+      const createdById = await getUserIdFromSession();
       if (!createdById) throw new Error('Sesión de usuario no válida');
 
       // Create quotation record
@@ -857,7 +740,7 @@ class ApiMockClient {
         }
       }
 
-      const creatorId = getUserIdFromSession();
+      const creatorId = await getUserIdFromSession();
       if (!creatorId) throw new Error('Sesión de usuario no válida');
 
       // Create Order
@@ -939,24 +822,10 @@ class ApiMockClient {
       return { data: { success: true, data: value } };
     }
 
-    // 1. PATCH /users/:id
+    // 1. PATCH /users/:id  (Edge Function: nombre, rol, activo, contraseña)
     if (path.startsWith('/users/')) {
       const id = path.split('/')[2];
-      const updateData: any = { ...data };
-
-      if (updateData.password) {
-        updateData.password = bcrypt.hashSync(updateData.password, 10);
-      }
-
-      const { data: updatedUser, error } = await supabase
-        .from('users')
-        .update(updateData)
-        .eq('id', id)
-        .select('id, name, email, role, active')
-        .single();
-
-      if (error) throw new Error(error.message);
-      return { data: { success: true, data: updatedUser } };
+      return invocarUsuarios({ action: 'update', id, ...(data || {}) });
     }
 
     // 2. PATCH /quotations/:id/approve
@@ -978,7 +847,7 @@ class ApiMockClient {
       const id = path.split('/')[2];
       const { status, mensaje, tecnicoId } = data || {};
 
-      const userId = getUserIdFromSession();
+      const userId = await getUserIdFromSession();
       if (!userId) throw new Error('Sesión de usuario no válida');
 
       const updatePayload: any = {
