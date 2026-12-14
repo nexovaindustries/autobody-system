@@ -6,6 +6,7 @@ import DashboardPage from './pages/DashboardPage';
 import QuotationsPage from './pages/QuotationsPage';
 import OrdersPage from './pages/OrdersPage';
 import UsersPage from './pages/UsersPage';
+import BaremoPage from './pages/BaremoPage';
 import TrackingPortal from './components/tracking/TrackingPortal';
 
 export default function App() {
@@ -20,6 +21,7 @@ export default function App() {
         <Route path="cotizaciones" element={<QuotationsPage />} />
         <Route path="ordenes" element={<OrdersPage />} />
         <Route path="usuarios" element={<UsersPage />} />
+        <Route path="baremo" element={<BaremoPage />} />
       </Route>
 
       <Route path="/" element={<Navigate to="/app/dashboard" replace />} />

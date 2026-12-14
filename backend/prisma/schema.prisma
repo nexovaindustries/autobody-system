@@ -99,6 +99,8 @@ model Quotation {
   subtotal         Float    @default(0)
   igv              Float    @default(0)
   total            Float    @default(0)
+  valorHora        Float?
+  totalHoras       Float    @default(0)
   aprobada         Boolean  @default(false)
   createdById      String
   pdfPath          String?
@@ -123,6 +125,7 @@ model QuotationItem {
   subcomponenteLabel String
   tipoIntervencion   InterventionType
   descripcion        String?
+  horasHombre        Float            @default(0)
   costoManoObra      Float            @default(0)
   costoMateriales    Float            @default(0)
   subtotal           Float            @default(0)
@@ -185,4 +188,12 @@ model PriceTemplate {
 
   @@unique([zonaId, subcomponenteId, tipoIntervencion])
   @@map("price_templates")
+}
+
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @default(now())
+
+  @@map("settings")
 }

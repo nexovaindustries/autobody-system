@@ -1,5 +1,9 @@
 import { supabase } from './supabase';
 import bcrypt from 'bcryptjs';
+import { mergeBaremo, redondear2 } from './baremo';
+
+// Placa sin guiones ni espacios, en mayúsculas: "aqp-234" y "AQP 234" -> "AQP234"
+const normalizarPlaca = (placa: string) => (placa || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 // Helper to simulate network latency
 const delay = (ms = 100) => new Promise(resolve => setTimeout(resolve, ms));
@@ -514,6 +518,38 @@ class ApiMockClient {
       };
     }
 
+    // 9. GET /settings/baremo  (baremo de horas hombre + valor hora)
+    if (path === '/settings/baremo') {
+      const { data: row, error } = await supabase.from('settings').select('value').eq('key', 'baremo_hh').maybeSingle();
+      if (error) throw new Error(error.message);
+      return { data: { success: true, data: mergeBaremo(row?.value as any) } };
+    }
+
+    // 10. GET /tracking-placa?placa=...&dni=...  (portal del cliente)
+    if (path === '/tracking-placa' || path === '/api/tracking-placa') {
+      const placa = normalizarPlaca(String(params.placa || parsedUrl.searchParams.get('placa') || ''));
+      const dni = String(params.dni || parsedUrl.searchParams.get('dni') || '').replace(/s/g, '');
+      const noEncontrado = { data: { success: false, error: 'No encontramos un vehículo con esa placa y DNI/RUC' } };
+      if (!placa || !dni) return noEncontrado;
+
+      const { data: clientes } = await supabase.from('customers').select('id').eq('dni_ruc', dni);
+      const clienteIds = (clientes || []).map((c: any) => c.id);
+      if (clienteIds.length === 0) return noEncontrado;
+
+      const { data: ordenes } = await supabase
+        .from('orders')
+        .select('codigoSeguimiento, status, createdAt, vehiculo:vehicles(placa)')
+        .in('clienteId', clienteIds)
+        .order('createdAt', { ascending: false });
+
+      const delVehiculo = (ordenes || []).filter((o: any) => normalizarPlaca(o.vehiculo?.placa) === placa);
+      if (delVehiculo.length === 0) return noEncontrado;
+
+      // La orden en curso si hay una; si todas están entregadas, la más reciente
+      const orden = delVehiculo.find((o: any) => o.status !== 'ENTREGADO') || delVehiculo[0];
+      return this._get(`/tracking/${encodeURIComponent(orden.codigoSeguimiento)}`);
+    }
+
     throw new Error(`Endpoint GET desconodido: ${path}`);
   }
 
@@ -632,7 +668,8 @@ class ApiMockClient {
 
     // 4. POST /quotations
     if (path === '/quotations') {
-      const { cliente: cData, vehiculo: vData, aseguradora, numeroSiniestro, items: qItems, tiempoEstimadoDias, notas, validezDias } = data || {};
+      const { cliente: cData, vehiculo: vData, aseguradora, numeroSiniestro, items: qItems, tiempoEstimadoDias, notas, validezDias, valorHora } = data || {};
+      const totalHoras = redondear2(qItems.reduce((acc: number, item: any) => acc + (Number(item.horasHombre) || 0), 0));
 
       let clienteId = data.clienteId;
       if (!clienteId && cData) {
@@ -728,6 +765,8 @@ class ApiMockClient {
           subtotal,
           igv,
           total,
+          valorHora: Number(valorHora) > 0 ? Number(valorHora) : null,
+          totalHoras,
           aprobada: false,
           createdById,
           updatedAt: new Date().toISOString()
@@ -747,6 +786,7 @@ class ApiMockClient {
         subcomponenteLabel: item.subcomponenteLabel,
         tipoIntervencion: item.tipoIntervencion,
         descripcion: item.descripcion || null,
+        horasHombre: Number(item.horasHombre) || 0,
         costoManoObra: item.costoManoObra || 0,
         costoMateriales: item.costoMateriales || 0,
         subtotal: (item.costoManoObra || 0) + (item.costoMateriales || 0)
@@ -888,6 +928,16 @@ class ApiMockClient {
 
     const parsedUrl = new URL(url, 'http://dummy-base-api.com');
     const path = parsedUrl.pathname;
+
+    // PATCH /settings/baremo  (solo administradores desde la pantalla Baremo HH)
+    if (path === '/settings/baremo') {
+      const value = mergeBaremo(data);
+      const { error } = await supabase
+        .from('settings')
+        .upsert({ key: 'baremo_hh', value, updatedAt: new Date().toISOString() });
+      if (error) throw new Error(error.message);
+      return { data: { success: true, data: value } };
+    }
 
     // 1. PATCH /users/:id
     if (path.startsWith('/users/')) {

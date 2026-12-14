@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import React, { useEffect, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
 import { Plus, Trash2, FileText, ChevronDown, ChevronUp } from 'lucide-react';
 import { ASEGURADORAS, InterventionType, INTERVENTION_LABELS } from '@autobody/shared';
@@ -7,6 +7,7 @@ import { api } from '@/lib/api';
 import VehicleDiagram from '../vehicle/VehicleDiagram';
 import ZonePanel from '../vehicle/ZonePanel';
 import { ZONE_BY_ID } from '../vehicle/vehicleZonesConfig';
+import { Baremo, DEFAULT_BAREMO, horasPara, redondear2 } from '@/lib/baremo';
 import clsx from 'clsx';
 
 interface QuotationItem {
@@ -16,6 +17,7 @@ interface QuotationItem {
   subcomponenteLabel: string;
   tipoIntervencion: InterventionType;
   descripcion: string;
+  horasHombre: number | string;
   costoManoObra: number | string;
   costoMateriales: number | string;
 }
@@ -44,6 +46,30 @@ export default function QuotationForm({ onSuccess }: { onSuccess?: (data: unknow
     notas: '',
     validezDias: 15,
   });
+
+  // Baremo de horas hombre (editable por el administrador en "Baremo HH")
+  const { data: baremoRes } = useQuery<{ success: boolean; data: Baremo }>({
+    queryKey: ['baremo'],
+    queryFn: () => api.get('/settings/baremo').then(r => r.data),
+    staleTime: 5 * 60 * 1000,
+  });
+  const baremo = baremoRes?.data ?? DEFAULT_BAREMO;
+  const [valorHora, setValorHora] = useState<number | string>(DEFAULT_BAREMO.valorHora);
+  const [valorHoraTocado, setValorHoraTocado] = useState(false);
+  useEffect(() => {
+    if (baremoRes?.data && !valorHoraTocado) setValorHora(baremoRes.data.valorHora);
+  }, [baremoRes, valorHoraTocado]);
+
+  const manoObra = (horas: number | string) => redondear2((Number(horas) || 0) * (Number(valorHora) || 0));
+  const totalHoras = redondear2(items.reduce((acc, i) => acc + (Number(i.horasHombre) || 0), 0));
+
+  // Al cambiar el valor hora se recalcula la mano de obra de todos los ítems
+  const cambiarValorHora = (v: string) => {
+    setValorHora(v);
+    setValorHoraTocado(true);
+    const vh = Number(v) || 0;
+    setItems(prev => prev.map(i => ({ ...i, costoManoObra: redondear2((Number(i.horasHombre) || 0) * vh) })));
+  };
 
   const subtotal = items.reduce((acc, i) => acc + (Number(i.costoManoObra) || 0) + (Number(i.costoMateriales) || 0), 0);
   const igv = subtotal * IGV;
@@ -76,9 +102,10 @@ export default function QuotationForm({ onSuccess }: { onSuccess?: (data: unknow
             ? { ...s, tipoIntervencion: tipo }
             : s
         ));
+        const horas = horasPara(baremo, subcomponenteId, tipo);
         setItems(prev => prev.map(
           i => i.zonaId === zonaId && i.subcomponenteId === subcomponenteId
-            ? { ...i, tipoIntervencion: tipo }
+            ? { ...i, tipoIntervencion: tipo, horasHombre: horas, costoManoObra: manoObra(horas) }
             : i
         ));
       } else {
@@ -101,15 +128,27 @@ export default function QuotationForm({ onSuccess }: { onSuccess?: (data: unknow
         subcomponenteLabel: sub.label,
         tipoIntervencion: tipo,
         descripcion: '',
-        costoManoObra: '',
+        horasHombre: horasPara(baremo, subcomponenteId, tipo),
+        costoManoObra: manoObra(horasPara(baremo, subcomponenteId, tipo)),
         costoMateriales: '',
       }]);
     }
   };
 
   const updateItem = (idx: number, field: keyof QuotationItem, value: string | number | InterventionType) => {
-    setItems(prev => prev.map((item, i) => i === idx ? { ...item, [field]: value } : item));
-    
+    setItems(prev => prev.map((item, i) => {
+      if (i !== idx) return item;
+      if (field === 'tipoIntervencion') {
+        // Nuevo tipo de trabajo: horas del baremo y mano de obra recalculadas
+        const horas = horasPara(baremo, item.subcomponenteId, value as InterventionType);
+        return { ...item, tipoIntervencion: value as InterventionType, horasHombre: horas, costoManoObra: manoObra(horas) };
+      }
+      if (field === 'horasHombre') {
+        return { ...item, horasHombre: value, costoManoObra: manoObra(value) };
+      }
+      return { ...item, [field]: value };
+    }));
+
     if (field === 'tipoIntervencion') {
       const item = items[idx];
       setSelectedSubcomponents(prev => prev.map(s =>
@@ -158,12 +197,14 @@ export default function QuotationForm({ onSuccess }: { onSuccess?: (data: unknow
         subcomponenteLabel: i.subcomponenteLabel,
         tipoIntervencion: i.tipoIntervencion,
         descripcion: i.descripcion || undefined,
+        horasHombre: Number(i.horasHombre) || 0,
         costoManoObra: Number(i.costoManoObra) || 0,
         costoMateriales: Number(i.costoMateriales) || 0,
       })),
       tiempoEstimadoDias: meta.tiempoEstimadoDias,
       notas: meta.notas || undefined,
       validezDias: meta.validezDias,
+      valorHora: Number(valorHora) || 0,
     });
   };
 
@@ -286,6 +327,24 @@ export default function QuotationForm({ onSuccess }: { onSuccess?: (data: unknow
           </button>
 
           {showItemTable && (
+            <div className="px-4 pb-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-slate-500">
+              <label className="flex items-center gap-2">
+                <span className="font-semibold uppercase tracking-wider">Valor hora hombre</span>
+                <span>S/.</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  className="bg-surface-800 border border-surface-700 rounded px-2 py-1.5 text-xs text-right w-20 min-h-[36px] text-slate-800"
+                  value={valorHora}
+                  onChange={e => cambiarValorHora(e.target.value)}
+                />
+              </label>
+              <span>Las horas salen del baremo según la pieza y el trabajo; puedes corregirlas en cada fila.</span>
+            </div>
+          )}
+
+          {showItemTable && (
             <div className="border-t border-surface-700 overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
@@ -294,6 +353,7 @@ export default function QuotationForm({ onSuccess }: { onSuccess?: (data: unknow
                     <th className="text-left px-4 py-3 text-xs text-slate-500 uppercase font-semibold">Subcomponente</th>
                     <th className="text-left px-4 py-3 text-xs text-slate-500 uppercase font-semibold">Tipo</th>
                     <th className="text-left px-4 py-3 text-xs text-slate-500 uppercase font-semibold">Descripción</th>
+                    <th className="text-right px-4 py-3 text-xs text-slate-500 uppercase font-semibold" title="Horas hombre">HH</th>
                     <th className="text-right px-4 py-3 text-xs text-slate-500 uppercase font-semibold">M. Obra</th>
                     <th className="text-right px-4 py-3 text-xs text-slate-500 uppercase font-semibold">Materiales</th>
                     <th className="text-right px-4 py-3 text-xs text-slate-500 uppercase font-semibold">Subtotal</th>
@@ -322,6 +382,16 @@ export default function QuotationForm({ onSuccess }: { onSuccess?: (data: unknow
                           value={item.descripcion}
                           onChange={e => updateItem(idx, 'descripcion', e.target.value)}
                           placeholder="Detalle adicional..."
+                        />
+                      </td>
+                      <td className="px-4 py-3">
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.1"
+                          className="bg-surface-800 border border-surface-700 rounded px-2 py-1.5 text-xs text-right w-16 min-h-[36px]"
+                          value={item.horasHombre}
+                          onChange={e => updateItem(idx, 'horasHombre', e.target.value)}
                         />
                       </td>
                       <td className="px-4 py-3">
@@ -361,6 +431,10 @@ export default function QuotationForm({ onSuccess }: { onSuccess?: (data: unknow
               <div className="flex justify-end p-4 border-t border-surface-700">
                 <div className="w-64 space-y-2">
                   <div className="flex justify-between text-sm text-slate-500">
+                    <span>Horas hombre</span>
+                    <span className="font-mono">{totalHoras.toFixed(1)} HH</span>
+                  </div>
+                  <div className="flex justify-between text-sm text-slate-500">
                     <span>Subtotal</span>
                     <span className="font-mono">S/. {subtotal.toFixed(2)}</span>
                   </div>
@@ -390,6 +464,11 @@ export default function QuotationForm({ onSuccess }: { onSuccess?: (data: unknow
             <label className="label">Tiempo estimado (días) *</label>
             <input type="number" className="input" min="1" value={meta.tiempoEstimadoDias}
               onChange={e => setMeta(p => ({ ...p, tiempoEstimadoDias: Number(e.target.value) }))} />
+            {totalHoras > 0 && (
+              <p className="text-[11px] text-slate-500 mt-1">
+                {totalHoras.toFixed(1)} HH ≈ {Math.max(1, Math.ceil(totalHoras / 8))} día{Math.ceil(totalHoras / 8) > 1 ? 's' : ''} de un técnico (8 h/día)
+              </p>
+            )}
           </div>
           <div>
             <label className="label">Validez cotización (días)</label>

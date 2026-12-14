@@ -37,13 +37,14 @@ function formatDate(date: string | undefined) {
 }
 
 export default function TrackingPortal() {
-  const [codigo, setCodigo] = useState('');
-  const [searchCode, setSearchCode] = useState('');
+  const [placa, setPlaca] = useState('');
+  const [dni, setDni] = useState('');
+  const [busqueda, setBusqueda] = useState<{ placa: string; dni: string } | null>(null);
 
-  const { data, isLoading, isError, error } = useQuery<{ success: boolean; data: TrackingData }>({
-    queryKey: ['tracking', searchCode],
-    queryFn: () => api.get(`/api/tracking/${searchCode}`).then(r => r.data),
-    enabled: !!searchCode,
+  const { data, isLoading, isError } = useQuery<{ success: boolean; data: TrackingData }>({
+    queryKey: ['tracking-placa', busqueda?.placa, busqueda?.dni],
+    queryFn: () => api.get('/api/tracking-placa', { params: busqueda }).then(r => r.data),
+    enabled: !!busqueda,
     retry: false,
   });
 
@@ -51,8 +52,9 @@ export default function TrackingPortal() {
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = codigo.trim().toUpperCase();
-    if (cleaned) setSearchCode(cleaned);
+    const p = placa.trim().toUpperCase();
+    const d = dni.trim();
+    if (p && d) setBusqueda({ placa: p, dni: d });
   };
 
   return (
@@ -72,28 +74,50 @@ export default function TrackingPortal() {
       <main className="flex-1 max-w-2xl mx-auto w-full px-4 py-8">
         {/* Search */}
         <form onSubmit={handleSearch} className="mb-8">
-          <label className="block text-sm text-slate-500 mb-2">
-            Ingresa tu código de seguimiento (ej: ABO-7842-XK)
-          </label>
-          <div className="flex gap-2">
-            <input
-              className="input flex-1 text-center font-mono text-lg uppercase tracking-widest"
-              value={codigo}
-              onChange={e => setCodigo(e.target.value.toUpperCase())}
-              placeholder="ABO-XXXX-XX"
-              maxLength={12}
-              required
-            />
-            <button type="submit" className="btn-primary px-6 min-w-[52px]" disabled={isLoading}>
-              {isLoading ? <span className="animate-spin">⏳</span> : <Search size={18} />}
-            </button>
+          <p className="text-sm text-slate-500 mb-3">
+            Ingresa la placa de tu vehículo y el DNI o RUC con el que se registró en el taller.
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2">
+            <div>
+              <label className="label" htmlFor="placa">Placa</label>
+              <input
+                id="placa"
+                className="input text-center font-mono text-lg uppercase tracking-widest"
+                value={placa}
+                onChange={e => setPlaca(e.target.value.toUpperCase())}
+                placeholder="ABC-123"
+                maxLength={10}
+                autoComplete="off"
+                required
+              />
+            </div>
+            <div>
+              <label className="label" htmlFor="dni">DNI / RUC</label>
+              <input
+                id="dni"
+                className="input text-center font-mono text-lg tracking-widest"
+                value={dni}
+                onChange={e => setDni(e.target.value.replace(/[^0-9]/g, ''))}
+                placeholder="12345678"
+                inputMode="numeric"
+                maxLength={11}
+                autoComplete="off"
+                required
+              />
+            </div>
+            <div className="flex items-end">
+              <button type="submit" className="btn-primary px-6 w-full sm:w-auto min-w-[52px] gap-2" disabled={isLoading}>
+                {isLoading ? <span className="animate-spin">⏳</span> : <Search size={18} />}
+                <span className="sm:hidden">Consultar</span>
+              </button>
+            </div>
           </div>
         </form>
 
         {isError && (
           <div className="card p-6 text-center border-red-500/30">
-            <p className="text-red-600 font-semibold">Código no encontrado</p>
-            <p className="text-slate-500 text-sm mt-1">Verifica el código e intenta nuevamente</p>
+            <p className="text-red-600 font-semibold">No encontramos tu vehículo</p>
+            <p className="text-slate-500 text-sm mt-1">Revisa la placa y el DNI/RUC. Si el problema sigue, comunícate con el taller.</p>
           </div>
         )}
 
@@ -205,11 +229,11 @@ export default function TrackingPortal() {
           </div>
         )}
 
-        {!searchCode && !isError && (
+        {!busqueda && !isError && (
           <div className="text-center py-12">
             <div className="text-5xl mb-4">🔍</div>
-            <p className="text-slate-500">Ingresa tu código de seguimiento para ver el estado de tu vehículo</p>
-            <p className="text-slate-400 text-sm mt-2">El código fue entregado al momento de ingresar tu auto al taller</p>
+            <p className="text-slate-500">Ingresa la placa y tu DNI/RUC para ver el estado de tu vehículo</p>
+            <p className="text-slate-400 text-sm mt-2">Usa el mismo DNI o RUC que diste al dejar tu auto en el taller</p>
           </div>
         )}
       </main>

@@ -15,6 +15,8 @@ interface PrintQuotationProps {
     subtotal: number;
     igv: number;
     total: number;
+    valorHora?: number | null;
+    totalHoras?: number | null;
     notas?: string;
     cliente: {
       nombre: string;
@@ -36,6 +38,7 @@ interface PrintQuotationProps {
       subcomponenteLabel: string;
       tipoIntervencion: string;
       descripcion?: string;
+      horasHombre?: number | null;
       costoManoObra: number;
       costoMateriales: number;
       subtotal: number;
@@ -60,6 +63,9 @@ export default function PrintQuotation({ quotation }: PrintQuotationProps) {
   }, []);
 
   if (!quotation) return null;
+
+  const totalHoras = Number(quotation.totalHoras) || quotation.items.reduce((acc, i) => acc + (Number(i.horasHombre) || 0), 0);
+  const conHoras = totalHoras > 0;
   if (!printRoot) return null;
 
   const fechaFormateada = format(new Date(quotation.createdAt), "dd 'de' MMMM 'de' yyyy", { locale: es });
@@ -174,6 +180,7 @@ export default function PrintQuotation({ quotation }: PrintQuotationProps) {
               <th className="px-3 py-2 border-r border-gray-300 text-left">Zona / Parte</th>
               <th className="px-3 py-2 border-r border-gray-300 text-left">Reparación / Intervención</th>
               <th className="px-3 py-2 border-r border-gray-300 text-left">Descripción Adicional</th>
+              {conHoras && <th className="px-3 py-2 border-r border-gray-300 text-right w-14">HH</th>}
               <th className="px-3 py-2 border-r border-gray-300 text-right w-24">Mano de Obra</th>
               <th className="px-3 py-2 border-r border-gray-300 text-right w-24">Materiales</th>
               <th className="px-3 py-2 text-right w-24">Total</th>
@@ -192,6 +199,11 @@ export default function PrintQuotation({ quotation }: PrintQuotationProps) {
                 <td className="px-3 py-1.5 border-r border-gray-300 text-gray-600 leading-relaxed italic">
                   {item.descripcion || 'Sin observaciones'}
                 </td>
+                {conHoras && (
+                  <td className="px-3 py-1.5 border-r border-gray-300 text-right font-mono text-gray-700">
+                    {Number(item.horasHombre || 0).toFixed(1)}
+                  </td>
+                )}
                 <td className="px-3 py-1.5 border-r border-gray-300 text-right font-mono text-gray-700">
                   S/. {Number(item.costoManoObra).toFixed(2)}
                 </td>
@@ -211,6 +223,12 @@ export default function PrintQuotation({ quotation }: PrintQuotationProps) {
       <div className="grid grid-cols-12 gap-6 items-start text-xs mb-8">
         {/* Notas y Tiempos */}
         <div className="col-span-7 border border-gray-300 rounded-lg p-3 bg-gray-50">
+          {conHoras && (
+            <p className="mb-2">
+              <span className="font-bold text-gray-700">Mano de obra:</span> {totalHoras.toFixed(1)} horas hombre
+              {Number(quotation.valorHora) > 0 && <> a S/. {Number(quotation.valorHora).toFixed(2)} por hora</>}.
+            </p>
+          )}
           <p className="mb-2"><span className="font-bold text-gray-700">Tiempo de Entrega Estimado:</span> {quotation.tiempoEstimadoDias} días hábiles de trabajo efectivos a partir de la firma de conformidad.</p>
           {quotation.notas && (
             <div className="mt-2 border-t border-gray-200 pt-2">

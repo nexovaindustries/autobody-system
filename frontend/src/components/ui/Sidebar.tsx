@@ -1,6 +1,6 @@
 import React from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
-import { LayoutDashboard, FileText, ClipboardList, Users, LogOut, Wrench } from 'lucide-react';
+import { LayoutDashboard, FileText, ClipboardList, Users, LogOut, Wrench, Timer } from 'lucide-react';
 import { useAuthStore } from '@/stores/authStore';
 import clsx from 'clsx';
 
@@ -8,6 +8,7 @@ const NAV_ITEMS = [
   { to: '/app/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
   { to: '/app/cotizaciones', icon: FileText, label: 'Proformas' },
   { to: '/app/ordenes', icon: ClipboardList, label: 'Órdenes' },
+  { to: '/app/baremo', icon: Timer, label: 'Baremo HH', adminOnly: true },
   { to: '/app/usuarios', icon: Users, label: 'Usuarios', adminOnly: true },
 ];
 
