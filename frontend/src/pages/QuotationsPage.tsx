@@ -4,6 +4,7 @@ import { Plus, Printer, CheckCircle, Clock, Search } from 'lucide-react';
 import { api } from '@/lib/api';
 import QuotationForm from '@/components/quotation/QuotationForm';
 import PrintQuotation from '@/components/quotation/PrintQuotation';
+import { simboloMoneda } from '@/lib/moneda';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import clsx from 'clsx';
@@ -40,6 +41,17 @@ export default function QuotationsPage() {
   const quotations = data?.data?.items ?? [];
   const totalPages = data?.data?.totalPages ?? 1;
 
+  // Espera a que carguen las fotos del anexo (máx. 10 s) antes de abrir la impresión
+  const imprimirCuandoCargue = () => {
+    const inicio = Date.now();
+    const revisar = () => {
+      const imgs = Array.from(document.querySelectorAll<HTMLImageElement>('#print-root img'));
+      if (imgs.every(i => i.complete) || Date.now() - inicio > 10000) window.print();
+      else setTimeout(revisar, 200);
+    };
+    setTimeout(revisar, 300);
+  };
+
   const handlePrint = async (quotationId: string) => {
     try {
       const toastId = toast.loading('Cargando proforma para impresión...');
@@ -48,10 +60,7 @@ export default function QuotationsPage() {
         setPrintQuotation(res.data);
         toast.dismiss(toastId);
         
-        // Allow DOM to update before triggering print
-        setTimeout(() => {
-          window.print();
-        }, 150);
+        imprimirCuandoCargue();
       } else {
         toast.error('No se pudo cargar la proforma', { id: toastId });
       }
@@ -77,9 +86,8 @@ export default function QuotationsPage() {
           setShowForm(false); 
           refetch(); 
           if (newQ && newQ.id) {
-            // Use the already-returned full quotation data directly — no extra GET needed
-            setPrintQuotation(newQ);
-            setTimeout(() => window.print(), 500);
+            // Se vuelve a leer para traer las fotos recién subidas (con enlace temporal)
+            handlePrint(newQ.id);
           }
         }} />
       </div>
@@ -136,7 +144,7 @@ export default function QuotationsPage() {
               )}
               {quotations.map((q: {
                 id: string; numero: string; aprobada: boolean;
-                total: number; aseguradora: string; createdAt: string;
+                total: number; moneda?: string; aseguradora: string; createdAt: string;
                 cliente: { nombre: string }; vehiculo: { placa: string; marca: string; modelo: string };
               }) => (
                 <tr key={q.id} className="table-row">
@@ -150,7 +158,7 @@ export default function QuotationsPage() {
                   </td>
                   <td className="px-4 py-3 text-slate-500 text-xs">{q.aseguradora}</td>
                   <td className="px-4 py-3 text-right font-mono font-semibold text-slate-800">
-                    S/. {Number(q.total).toFixed(2)}
+                    {simboloMoneda(q.moneda)} {Number(q.total).toFixed(2)}
                   </td>
                   <td className="px-4 py-3">
                     <span className={clsx(

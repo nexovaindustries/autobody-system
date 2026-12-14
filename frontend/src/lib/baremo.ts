@@ -1,4 +1,5 @@
 import type { InterventionType } from '@autobody/shared';
+import { CATEGORIA_POR_PIEZA } from '@/components/vehicle/vehicleZonesConfig';
 
 /**
  * Baremo de horas hombre (HH) por tipo de pieza y tipo de trabajo.
@@ -21,7 +22,14 @@ export type CategoriaPieza =
   | 'optica'
   | 'vidrio'
   | 'interior'
-  | 'mecanismo';
+  | 'mecanismo'
+  | 'tornilleria'
+  | 'electrico'
+  | 'estructura'
+  | 'seguridad_pasiva'
+  | 'enfriamiento'
+  | 'suspension'
+  | 'tolva';
 
 export const CATEGORIAS: { id: CategoriaPieza; label: string; ejemplo: string }[] = [
   { id: 'techo', label: 'Techo', ejemplo: 'Panel exterior del techo' },
@@ -35,7 +43,14 @@ export const CATEGORIAS: { id: CategoriaPieza; label: string; ejemplo: string }[
   { id: 'optica', label: 'Óptica', ejemplo: 'Faros: conjunto, lente, carcasa' },
   { id: 'vidrio', label: 'Vidrio / Luna', ejemplo: 'Luna de puerta, luna de espejo' },
   { id: 'interior', label: 'Interior / Sellado', ejemplo: 'Tapizados, aislantes, burletes' },
-  { id: 'mecanismo', label: 'Mecanismo / Accesorio', ejemplo: 'Bisagras, manijas, cerraduras, sensores, motores' },
+  { id: 'mecanismo', label: 'Mecanismo / Accesorio', ejemplo: 'Bisagras, manijas, cerraduras, limitadores' },
+  { id: 'tornilleria', label: 'Tornillería y consumibles', ejemplo: 'Pernos, tornillos, clips, grapas, fusibles, uretano' },
+  { id: 'electrico', label: 'Eléctrico / Electrónico', ejemplo: 'Cableado, relés, sensores, motores, módulos, escaneo' },
+  { id: 'estructura', label: 'Estructura', ejemplo: 'Largueros, parantes, zócalos, piso, soporte de radiador' },
+  { id: 'seguridad_pasiva', label: 'Seguridad pasiva', ejemplo: 'Airbags, cinturones y pretensores' },
+  { id: 'enfriamiento', label: 'Enfriamiento / A/C', ejemplo: 'Radiador, condensador, electroventilador, carga de gas' },
+  { id: 'suspension', label: 'Ruedas y suspensión', ejemplo: 'Aros, llantas, amortiguadores, brazos, alineamiento' },
+  { id: 'tolva', label: 'Tolva (camioneta)', ejemplo: 'Paredes y piso de la caja de carga' },
 ];
 
 export const TIPOS_TRABAJO: InterventionType[] = [
@@ -74,16 +89,39 @@ export const DEFAULT_HORAS: MatrizHoras = {
   vidrio:          fila(1.5, 0.3, 0.3, 0.3, 0.5, 0.2, 0.2),
   interior:        fila(1.0, 0.5, 0.5, 0.5, 0.8, 0.3, 0.5),
   mecanismo:       fila(0.6, 0.5, 0.8, 0.5, 0.8, 0.3, 0.1),
+  tornilleria:     fila(0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1),
+  electrico:       fila(0.8, 0.3, 0.3, 0.3, 1.0, 0.5, 0.1),
+  estructura:      fila(6.0, 4.0, 6.0, 4.0, 4.0, 1.0, 0.5),
+  seguridad_pasiva:fila(1.5, 0.3, 0.3, 0.3, 1.0, 0.5, 0.2),
+  enfriamiento:    fila(1.5, 1.0, 1.0, 1.0, 1.5, 0.5, 0.3),
+  suspension:      fila(1.0, 1.0, 1.0, 0.8, 1.2, 0.5, 0.3),
+  tolva:           fila(3.0, 3.0, 6.0, 4.5, 2.5, 0.5, 0.5),
 };
+
+// ─── Nivel de daño ───
+export type NivelDanio = 'LEVE' | 'MODERADO' | 'FUERTE' | 'PERDIDA';
+export const NIVELES_DANIO: { id: NivelDanio; label: string }[] = [
+  { id: 'LEVE', label: 'Leve' },
+  { id: 'MODERADO', label: 'Moderado' },
+  { id: 'FUERTE', label: 'Fuerte' },
+  { id: 'PERDIDA', label: 'Pérdida' },
+];
+export const NIVEL_LABEL: Record<NivelDanio, string> = { LEVE: 'Leve', MODERADO: 'Moderado', FUERTE: 'Fuerte', PERDIDA: 'Pérdida' };
+
+// El daño cambia las horas de los trabajos de reparación (planchado, masilla, reparación).
+// "Pérdida" significa que la pieza no se repara: el ítem pasa a Reemplazo.
+export const TRABAJOS_POR_DANIO: InterventionType[] = ['PLANCHADO', 'MASILLA_Y_PINTURA', 'REPARACION'];
+export const DEFAULT_FACTORES: Record<Exclude<NivelDanio, 'PERDIDA'>, number> = { LEVE: 0.5, MODERADO: 1, FUERTE: 1.6 };
 
 export const DEFAULT_VALOR_HORA = 40; // S/ por hora hombre, referencial
 
 export interface Baremo {
   valorHora: number;
   horas: MatrizHoras;
+  factores: Record<Exclude<NivelDanio, 'PERDIDA'>, number>;
 }
 
-export const DEFAULT_BAREMO: Baremo = { valorHora: DEFAULT_VALOR_HORA, horas: DEFAULT_HORAS };
+export const DEFAULT_BAREMO: Baremo = { valorHora: DEFAULT_VALOR_HORA, horas: DEFAULT_HORAS, factores: DEFAULT_FACTORES };
 
 /** Completa lo guardado en BD con los valores por defecto (por si falta alguna celda). */
 export function mergeBaremo(saved: Partial<Baremo> | null | undefined): Baremo {
@@ -92,12 +130,19 @@ export function mergeBaremo(saved: Partial<Baremo> | null | undefined): Baremo {
     horas[c.id] = { ...DEFAULT_HORAS[c.id], ...(saved?.horas?.[c.id] ?? {}) };
   }
   const vh = Number(saved?.valorHora);
-  return { valorHora: vh > 0 ? vh : DEFAULT_VALOR_HORA, horas };
+  const factores = { ...DEFAULT_FACTORES };
+  for (const k of Object.keys(factores) as (keyof typeof factores)[]) {
+    const f = Number(saved?.factores?.[k]);
+    if (f > 0) factores[k] = f;
+  }
+  return { valorHora: vh > 0 ? vh : DEFAULT_VALOR_HORA, horas, factores };
 }
 
 /** Clasifica un subcomponente (por su id en vehicleZonesConfig) en una categoría del baremo. */
 export function categoriaDe(subcomponenteId: string): CategoriaPieza {
   const id = subcomponenteId;
+  const declarada = CATEGORIA_POR_PIEZA[id] as CategoriaPieza | undefined;
+  if (declarada && DEFAULT_HORAS[declarada]) return declarada;
   if (id === 'panel-techo') return 'techo';
   if (id === 'panel-capo' || id === 'panel-maletero') return 'capo_maletero';
   if (/^panel-ext-p/.test(id)) return 'puerta';
@@ -112,8 +157,10 @@ export function categoriaDe(subcomponenteId: string): CategoriaPieza {
   return 'mecanismo';
 }
 
-export function horasPara(baremo: Baremo, subcomponenteId: string, tipo: InterventionType): number {
-  return baremo.horas[categoriaDe(subcomponenteId)]?.[tipo] ?? 0;
+export function horasPara(baremo: Baremo, subcomponenteId: string, tipo: InterventionType, nivel?: NivelDanio | null): number {
+  const base = baremo.horas[categoriaDe(subcomponenteId)]?.[tipo] ?? 0;
+  if (!nivel || nivel === 'PERDIDA' || !TRABAJOS_POR_DANIO.includes(tipo)) return base;
+  return Math.round(base * (baremo.factores[nivel] ?? 1) * 10) / 10;
 }
 
 export const redondear2 = (n: number) => Math.round(n * 100) / 100;

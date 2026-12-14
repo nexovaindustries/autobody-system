@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { INTERVENTION_LABELS } from '@autobody/shared';
+import { NIVEL_LABEL } from '@/lib/baremo';
+import { simboloMoneda, nombreMoneda } from '@/lib/moneda';
 
 interface PrintQuotationProps {
   quotation: {
@@ -17,6 +19,9 @@ interface PrintQuotationProps {
     total: number;
     valorHora?: number | null;
     totalHoras?: number | null;
+    moneda?: string | null;
+    tipoCambio?: number | null;
+    fotos?: Array<{ id: string; url: string | null; zonaLabel?: string | null }>;
     notas?: string;
     cliente: {
       nombre: string;
@@ -39,6 +44,7 @@ interface PrintQuotationProps {
       tipoIntervencion: string;
       descripcion?: string;
       horasHombre?: number | null;
+      nivelDanio?: string | null;
       costoManoObra: number;
       costoMateriales: number;
       subtotal: number;
@@ -66,6 +72,8 @@ export default function PrintQuotation({ quotation }: PrintQuotationProps) {
 
   const totalHoras = Number(quotation.totalHoras) || quotation.items.reduce((acc, i) => acc + (Number(i.horasHombre) || 0), 0);
   const conHoras = totalHoras > 0;
+  const sim = simboloMoneda(quotation.moneda);
+  const fotos = (quotation.fotos || []).filter(f => f.url);
   if (!printRoot) return null;
 
   const fechaFormateada = format(new Date(quotation.createdAt), "dd 'de' MMMM 'de' yyyy", { locale: es });
@@ -195,6 +203,9 @@ export default function PrintQuotation({ quotation }: PrintQuotationProps) {
                 </td>
                 <td className="px-3 py-1.5 border-r border-gray-300 font-medium">
                   {(INTERVENTION_LABELS as any)[item.tipoIntervencion] || item.tipoIntervencion}
+                  {item.nivelDanio && (
+                    <span className="block text-[10px] text-gray-500 font-semibold">Daño: {(NIVEL_LABEL as any)[item.nivelDanio] || item.nivelDanio}</span>
+                  )}
                 </td>
                 <td className="px-3 py-1.5 border-r border-gray-300 text-gray-600 leading-relaxed italic">
                   {item.descripcion || 'Sin observaciones'}
@@ -205,13 +216,13 @@ export default function PrintQuotation({ quotation }: PrintQuotationProps) {
                   </td>
                 )}
                 <td className="px-3 py-1.5 border-r border-gray-300 text-right font-mono text-gray-700">
-                  S/. {Number(item.costoManoObra).toFixed(2)}
+                  {sim} {Number(item.costoManoObra).toFixed(2)}
                 </td>
                 <td className="px-3 py-1.5 border-r border-gray-300 text-right font-mono text-gray-700">
-                  S/. {Number(item.costoMateriales).toFixed(2)}
+                  {sim} {Number(item.costoMateriales).toFixed(2)}
                 </td>
                 <td className="px-3 py-1.5 text-right font-mono font-bold text-gray-950">
-                  S/. {Number(item.subtotal).toFixed(2)}
+                  {sim} {Number(item.subtotal).toFixed(2)}
                 </td>
               </tr>
             ))}
@@ -226,7 +237,7 @@ export default function PrintQuotation({ quotation }: PrintQuotationProps) {
           {conHoras && (
             <p className="mb-2">
               <span className="font-bold text-gray-700">Mano de obra:</span> {totalHoras.toFixed(1)} horas hombre
-              {Number(quotation.valorHora) > 0 && <> a S/. {Number(quotation.valorHora).toFixed(2)} por hora</>}.
+              {Number(quotation.valorHora) > 0 && <> a {sim} {Number(quotation.valorHora).toFixed(2)} por hora</>}.
             </p>
           )}
           <p className="mb-2"><span className="font-bold text-gray-700">Tiempo de Entrega Estimado:</span> {quotation.tiempoEstimadoDias} días hábiles de trabajo efectivos a partir de la firma de conformidad.</p>
@@ -244,20 +255,27 @@ export default function PrintQuotation({ quotation }: PrintQuotationProps) {
             <tbody>
               <tr>
                 <th className="text-right text-gray-600 font-semibold py-1 pr-3">SUBTOTAL AFECTO:</th>
-                <td className="font-mono text-gray-800 py-1 w-28">S/. {Number(quotation.subtotal).toFixed(2)}</td>
+                <td className="font-mono text-gray-800 py-1 w-28">{sim} {Number(quotation.subtotal).toFixed(2)}</td>
               </tr>
               <tr>
                 <th className="text-right text-gray-600 font-semibold py-1 pr-3">I.G.V. (18%):</th>
-                <td className="font-mono text-gray-800 py-1 border-b border-gray-300">S/. {Number(quotation.igv).toFixed(2)}</td>
+                <td className="font-mono text-gray-800 py-1 border-b border-gray-300">{sim} {Number(quotation.igv).toFixed(2)}</td>
               </tr>
               <tr className="text-sm font-bold text-gray-950">
-                <th className="text-right py-2 pr-3 text-red-600 uppercase tracking-wide">TOTAL GENERAL (PEN):</th>
-                <td className="font-mono py-2 text-base text-gray-950 font-black">S/. {Number(quotation.total).toFixed(2)}</td>
+                <th className="text-right py-2 pr-3 text-red-600 uppercase tracking-wide">TOTAL GENERAL ({quotation.moneda === 'USD' ? 'USD' : 'PEN'}):</th>
+                <td className="font-mono py-2 text-base text-gray-950 font-black">{sim} {Number(quotation.total).toFixed(2)}</td>
               </tr>
             </tbody>
           </table>
         </div>
       </div>
+
+      {quotation.moneda === 'USD' && (
+        <p className="text-[10px] text-gray-500 -mt-6 mb-6 text-right">
+          Montos en {nombreMoneda(quotation.moneda)}
+          {Number(quotation.tipoCambio) > 0 && <> · T.C. referencial S/. {Number(quotation.tipoCambio).toFixed(3)} (≈ S/. {(Number(quotation.total) * Number(quotation.tipoCambio)).toFixed(2)})</>}
+        </p>
+      )}
 
       {/* Sección de Firmas y Garantía */}
       <div className="mt-12 text-center text-xs">
@@ -277,6 +295,25 @@ export default function PrintQuotation({ quotation }: PrintQuotationProps) {
           </div>
         </div>
       </div>
+
+      {/* Anexo fotográfico */}
+      {fotos.length > 0 && (
+        <div style={{ breakBefore: 'page' }} className="pt-6">
+          <h4 className="text-xs font-bold text-gray-800 mb-3 uppercase tracking-wide">
+            ANEXO FOTOGRÁFICO · {quotation.numero}
+          </h4>
+          <div className="grid grid-cols-2 gap-3">
+            {fotos.map((f, i) => (
+              <figure key={f.id || i} className="border border-gray-300 rounded p-1" style={{ breakInside: 'avoid' }}>
+                <img src={f.url!} alt="" className="w-full h-56 object-contain bg-gray-50" />
+                <figcaption className="text-[10px] text-gray-600 mt-1 px-1">
+                  Foto {i + 1}{f.zonaLabel ? ` · ${f.zonaLabel}` : ''}
+                </figcaption>
+              </figure>
+            ))}
+          </div>
+        </div>
+      )}
     </div>,
     printRoot
   );

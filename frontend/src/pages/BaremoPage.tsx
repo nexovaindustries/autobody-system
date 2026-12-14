@@ -59,13 +59,34 @@ export default function BaremoPage() {
           <input
             type="number"
             min="0"
-            step="0.5"
+            step="any"
             className="input w-28 text-right"
             value={form.valorHora}
             onChange={e => setForm(p => ({ ...p, valorHora: Number(e.target.value) }))}
           />
         </label>
         <p className="text-xs text-slate-500">Se propone en cada proforma nueva; ahí se puede cambiar para un caso puntual.</p>
+      </div>
+
+      <div className="card p-4 mb-4">
+        <p className="label">Factor por nivel de daño</p>
+        <p className="text-xs text-slate-500 mb-3">
+          Multiplica las horas de Planchado, Masilla y pintura y Reparación según el daño. Pérdida cotiza la pieza como Reemplazo.
+        </p>
+        <div className="flex flex-wrap gap-4">
+          {(['LEVE', 'MODERADO', 'FUERTE'] as const).map(k => (
+            <label key={k} className="flex items-center gap-2 text-sm text-slate-700">
+              <span className="w-20">{k === 'LEVE' ? 'Leve' : k === 'MODERADO' ? 'Moderado' : 'Fuerte'}</span>
+              <span className="text-slate-400">×</span>
+              <input
+                type="number" min="0" step="any"
+                className="input w-24 text-right"
+                value={form.factores[k]}
+                onChange={e => setForm(p => ({ ...p, factores: { ...p.factores, [k]: Number(e.target.value) } }))}
+              />
+            </label>
+          ))}
+        </div>
       </div>
 
       <div className="card overflow-x-auto">
@@ -92,7 +113,7 @@ export default function BaremoPage() {
                     <input
                       type="number"
                       min="0"
-                      step="0.1"
+                      step="any"
                       className="bg-surface-800 border border-surface-700 rounded px-2 py-1.5 text-xs text-right w-16 min-h-[36px] text-slate-800"
                       value={form.horas[c.id][t]}
                       onChange={e => setHora(c.id, t, e.target.value)}

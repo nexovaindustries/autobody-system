@@ -74,12 +74,14 @@ export type Aseguradora = (typeof ASEGURADORAS)[number];
 export interface Subcomponent {
   id: string;
   label: string;
+  /** Categoría del baremo de horas hombre (si no se indica, se deduce del id) */
+  cat?: string;
 }
 
 export interface VehicleZone {
   id: string;
   label: string;
-  view: 'top' | 'front' | 'rear' | 'left' | 'right';
+  view: 'top' | 'front' | 'rear' | 'left' | 'right' | 'extra';
   subcomponents: Subcomponent[];
 }
 

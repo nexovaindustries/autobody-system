@@ -1,5 +1,8 @@
 import { supabase } from './supabase';
 import { mergeBaremo, redondear2 } from './baremo';
+import { enSoles } from './moneda';
+
+const BUCKET_FOTOS = 'proforma-fotos';
 
 // Helper to simulate network latency
 const delay = (ms = 100) => new Promise(resolve => setTimeout(resolve, ms));
@@ -198,7 +201,7 @@ class ApiMockClient {
       }
 
       // Fetch related data with separate queries (avoids FK requirement in Supabase)
-      const [clienteRes, vehiculoRes, itemsRes, createdByRes, orderRes] = await Promise.all([
+      const [clienteRes, vehiculoRes, itemsRes, createdByRes, orderRes, fotosRes] = await Promise.all([
         quotation.clienteId
           ? supabase.from('customers').select('*').eq('id', quotation.clienteId).single()
           : Promise.resolve({ data: null }),
@@ -210,7 +213,16 @@ class ApiMockClient {
           ? supabase.from('users').select('id, name').eq('id', quotation.createdById).single()
           : Promise.resolve({ data: null }),
         supabase.from('orders').select('*').eq('cotizacionId', id).maybeSingle(),
+        supabase.from('quotation_photos').select('*').eq('cotizacionId', id).order('createdAt', { ascending: true }),
       ]);
+
+      // Fotos: el bucket es privado, se entregan con enlaces temporales (1 hora)
+      let fotos: any[] = fotosRes.data || [];
+      if (fotos.length) {
+        const { data: firmadas } = await supabase.storage.from(BUCKET_FOTOS).createSignedUrls(fotos.map(f => f.path), 3600);
+        const porPath = Object.fromEntries((firmadas || []).map((f: any) => [f.path, f.signedUrl]));
+        fotos = fotos.map(f => ({ ...f, url: porPath[f.path] || null }));
+      }
 
       return {
         data: {
@@ -222,6 +234,7 @@ class ApiMockClient {
             items: itemsRes.data || [],
             createdBy: createdByRes.data || null,
             order: orderRes.data || null,
+            fotos,
           },
         },
       };
@@ -322,7 +335,7 @@ class ApiMockClient {
       // Fetch approved quotations for this month
       const { data: monthlyQuotations, error: qError } = await supabase
         .from('quotations')
-        .select('total, aseguradora')
+        .select('total, aseguradora, moneda, tipoCambio')
         .eq('aprobada', true)
         .gte('createdAt', startOfMonth);
 
@@ -342,7 +355,7 @@ class ApiMockClient {
       }
       const byStatus = [...byStatusMap.entries()].map(([status, count]) => ({ status, count }));
 
-      const monthlyRevenue = (monthlyQuotations || []).reduce((acc, q) => acc + (q.total || 0), 0);
+      const monthlyRevenue = (monthlyQuotations || []).reduce((acc, q: any) => acc + enSoles(q.total || 0, q.moneda, q.tipoCambio), 0);
 
       const aseguradoraMap = new Map<string, number>();
       for (const q of monthlyQuotations || []) {
@@ -551,7 +564,7 @@ class ApiMockClient {
 
     // 4. POST /quotations
     if (path === '/quotations') {
-      const { cliente: cData, vehiculo: vData, aseguradora, numeroSiniestro, items: qItems, tiempoEstimadoDias, notas, validezDias, valorHora } = data || {};
+      const { cliente: cData, vehiculo: vData, aseguradora, numeroSiniestro, items: qItems, tiempoEstimadoDias, notas, validezDias, valorHora, moneda, tipoCambio, fotos } = data || {};
       const totalHoras = redondear2(qItems.reduce((acc: number, item: any) => acc + (Number(item.horasHombre) || 0), 0));
 
       let clienteId = data.clienteId;
@@ -650,6 +663,8 @@ class ApiMockClient {
           total,
           valorHora: Number(valorHora) > 0 ? Number(valorHora) : null,
           totalHoras,
+          moneda: moneda === 'USD' ? 'USD' : 'PEN',
+          tipoCambio: Number(tipoCambio) > 0 ? Number(tipoCambio) : null,
           aprobada: false,
           createdById,
           updatedAt: new Date().toISOString()
@@ -670,6 +685,7 @@ class ApiMockClient {
         tipoIntervencion: item.tipoIntervencion,
         descripcion: item.descripcion || null,
         horasHombre: Number(item.horasHombre) || 0,
+        nivelDanio: item.nivelDanio || null,
         costoManoObra: item.costoManoObra || 0,
         costoMateriales: item.costoMateriales || 0,
         subtotal: (item.costoManoObra || 0) + (item.costoMateriales || 0)
@@ -680,6 +696,29 @@ class ApiMockClient {
         .insert(itemsToInsert);
 
       if (itemsError) throw new Error(`Error al guardar ítems: ${itemsError.message}`);
+
+      // Fotos (ya comprimidas en el navegador): Storage + referencia en quotation_photos
+      let fotosFallidas = 0;
+      for (const foto of (fotos || [])) {
+        const ext = foto.tipo === 'image/jpeg' ? 'jpg' : 'webp';
+        const path = `${quotation.id}/${generateUUID()}.${ext}`;
+        const { error: upErr } = await supabase.storage.from(BUCKET_FOTOS).upload(path, foto.blob, {
+          contentType: foto.tipo, cacheControl: '31536000', upsert: false,
+        });
+        if (upErr) { fotosFallidas++; continue; }
+        const { error: rowErr } = await supabase.from('quotation_photos').insert({
+          id: generateUUID(),
+          cotizacionId: quotation.id,
+          zonaId: foto.zonaId || null,
+          zonaLabel: foto.zonaLabel || null,
+          path,
+          bytes: foto.blob.size,
+          width: foto.width,
+          height: foto.height,
+          createdById,
+        });
+        if (rowErr) fotosFallidas++;
+      }
 
       // Fetch related data individually (avoids Supabase FK requirement)
       const [clienteRes, vehiculoRes, insertedItemsRes, createdByRes] = await Promise.all([
@@ -695,6 +734,8 @@ class ApiMockClient {
         vehiculo: vehiculoRes.data || null,
         items: insertedItemsRes.data || [],
         createdBy: createdByRes.data || null,
+        fotos: [],
+        fotosFallidas,
       };
 
       return { data: { success: true, data: fullQuotation } };
