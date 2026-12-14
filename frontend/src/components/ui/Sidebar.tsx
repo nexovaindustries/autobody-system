@@ -22,7 +22,7 @@ export default function Sidebar() {
   };
 
   return (
-    <aside className="w-16 lg:w-56 bg-surface-900 border-r border-surface-800 flex flex-col h-screen sticky top-0">
+    <aside className="hidden md:flex w-16 lg:w-56 bg-surface-900 border-r border-surface-800 flex-col h-[100dvh] sticky top-0 pt-[env(safe-area-inset-top)]">
       {/* Logo */}
       <div className="p-4 border-b border-surface-800">
         <div className="flex items-center gap-2">
@@ -73,5 +73,66 @@ export default function Sidebar() {
         </button>
       </div>
     </aside>
+  );
+}
+
+/** Celular: barra superior con logo, usuario y salir. */
+export function MobileHeader() {
+  const { user, logout } = useAuthStore();
+  const navigate = useNavigate();
+  return (
+    <header className="md:hidden sticky top-0 z-30 bg-surface-900/95 backdrop-blur border-b border-surface-800 pt-[env(safe-area-inset-top)]">
+      <div className="flex items-center justify-between px-4 h-14">
+        <div className="flex items-center gap-2">
+          <div className="w-8 h-8 bg-brand-500 rounded-lg flex items-center justify-center">
+            <Wrench size={16} className="text-white" />
+          </div>
+          <p className="font-black text-sm">
+            <span className="text-slate-800">AUTO</span><span className="text-brand-500">BODY</span>
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-slate-500 max-w-[120px] truncate">{user?.name}</span>
+          <button
+            onClick={() => { logout(); navigate('/login'); }}
+            className="w-10 h-10 rounded-lg flex items-center justify-center text-slate-500 active:bg-red-500/10"
+            aria-label="Cerrar sesión"
+          >
+            <LogOut size={18} />
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+}
+
+/** Celular: pestañas fijas abajo. */
+export function BottomNav() {
+  const { user } = useAuthStore();
+  const items = NAV_ITEMS.filter(item => !item.adminOnly || user?.role === 'ADMIN');
+  return (
+    <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-surface-900/95 backdrop-blur border-t border-surface-800 pb-[env(safe-area-inset-bottom)]">
+      <div className="flex">
+        {items.map(item => (
+          <NavLink
+            key={item.to}
+            to={item.to}
+            className={({ isActive }) => clsx(
+              'flex-1 flex flex-col items-center justify-center gap-0.5 h-16 text-[10px] font-medium',
+              isActive ? 'text-brand-600' : 'text-slate-500'
+            )}
+          >
+            {({ isActive }) => (
+              <>
+                <span className={clsx('w-12 h-7 rounded-full flex items-center justify-center', isActive && 'bg-brand-500/15')}>
+                  <item.icon size={19} />
+                </span>
+                {item.label}
+              </>
+            )}
+          </NavLink>
+        ))}
+      </div>
+    </nav>
   );
 }

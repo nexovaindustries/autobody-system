@@ -29,7 +29,14 @@ export type CategoriaPieza =
   | 'seguridad_pasiva'
   | 'enfriamiento'
   | 'suspension'
-  | 'tolva';
+  | 'tolva'
+  | 'cabina_pesado'
+  | 'carroceria_bus'
+  | 'fibra'
+  | 'estructura_pesado'
+  | 'vidrio_pesado'
+  | 'suspension_pesado'
+  | 'sistema_aire';
 
 export const CATEGORIAS: { id: CategoriaPieza; label: string; ejemplo: string }[] = [
   { id: 'techo', label: 'Techo', ejemplo: 'Panel exterior del techo' },
@@ -51,6 +58,13 @@ export const CATEGORIAS: { id: CategoriaPieza; label: string; ejemplo: string }[
   { id: 'enfriamiento', label: 'Enfriamiento / A/C', ejemplo: 'Radiador, condensador, electroventilador, carga de gas' },
   { id: 'suspension', label: 'Ruedas y suspensión', ejemplo: 'Aros, llantas, amortiguadores, brazos, alineamiento' },
   { id: 'tolva', label: 'Tolva (camioneta)', ejemplo: 'Paredes y piso de la caja de carga' },
+  { id: 'cabina_pesado', label: 'Cabina de tracto (pesado)', ejemplo: 'Techo, paneles y puertas de cabina, tanques' },
+  { id: 'carroceria_bus', label: 'Carrocería de bus', ejemplo: 'Forros laterales, tapas de bodega, puertas, parachoques' },
+  { id: 'fibra', label: 'Piezas de fibra (pesado)', ejemplo: 'Capó de tracto, máscaras de bus, deflectores, carenados' },
+  { id: 'estructura_pesado', label: 'Estructura pesada', ejemplo: 'Chasis, largueros, parantes y cerchas de bus' },
+  { id: 'vidrio_pesado', label: 'Vidrio pesado', ejemplo: 'Parabrisas y ventanas de bus / tracto' },
+  { id: 'suspension_pesado', label: 'Ruedas y suspensión pesada', ejemplo: 'Aros, neumáticos, muelles, bolsas de aire, ejes' },
+  { id: 'sistema_aire', label: 'Sistema de aire', ejemplo: 'Tanques, válvulas, cañerías, cámaras de freno, puertas neumáticas' },
 ];
 
 export const TIPOS_TRABAJO: InterventionType[] = [
@@ -96,6 +110,13 @@ export const DEFAULT_HORAS: MatrizHoras = {
   enfriamiento:    fila(1.5, 1.0, 1.0, 1.0, 1.5, 0.5, 0.3),
   suspension:      fila(1.0, 1.0, 1.0, 0.8, 1.2, 0.5, 0.3),
   tolva:           fila(3.0, 3.0, 6.0, 4.5, 2.5, 0.5, 0.5),
+  cabina_pesado:   fila(4.0, 4.0, 7.0, 5.0, 3.5, 0.8, 0.6),
+  carroceria_bus:  fila(3.0, 3.5, 6.0, 4.5, 3.0, 0.8, 0.6),
+  fibra:           fila(2.0, 1.0, 6.0, 4.0, 4.0, 0.5, 0.4),
+  estructura_pesado: fila(10.0, 8.0, 8.0, 5.0, 7.0, 1.5, 1.0),
+  vidrio_pesado:   fila(3.0, 0.5, 0.5, 0.5, 1.0, 0.3, 0.3),
+  suspension_pesado: fila(1.5, 1.5, 1.5, 1.0, 2.0, 0.8, 0.4),
+  sistema_aire:    fila(1.5, 0.5, 0.5, 0.5, 1.5, 0.8, 0.2),
 };
 
 // ─── Nivel de daño ───

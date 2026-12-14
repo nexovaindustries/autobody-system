@@ -82,6 +82,10 @@ export interface VehicleZone {
   id: string;
   label: string;
   view: 'top' | 'front' | 'rear' | 'left' | 'right' | 'extra';
+  /** Tipo de vehículo de la zona (por defecto LIVIANO: auto / camioneta) */
+  vehiculo?: 'LIVIANO' | 'TRACTO' | 'BUS';
+  /** Agrupación para mostrar las zonas sin diagrama */
+  grupo?: string;
   subcomponents: Subcomponent[];
 }
 

@@ -5,6 +5,7 @@ import { toast } from 'react-hot-toast';
 import { Wrench, Eye, EyeOff, Key, Check, AlertCircle } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/stores/authStore';
+import { InstallButton } from '@/components/ui/Pwa';
 
 export default function LoginPage() {
   const navigate = useNavigate();
@@ -171,6 +172,8 @@ export default function LoginPage() {
             {mutation.isPending ? 'Ingresando...' : 'Ingresar al Sistema'}
           </button>
         </form>
+
+        <InstallButton className="mt-4" />
 
         <div className="text-center mt-6 flex flex-col gap-2">
           <button

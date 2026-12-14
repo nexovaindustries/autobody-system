@@ -90,7 +90,7 @@ export default function ZonePanel({ zoneId, selectedSubcomponents, onToggleSubco
         </div>
         <h4 className="text-slate-800 font-semibold text-sm mb-1">Sin Zona Seleccionada</h4>
         <p className="text-slate-500 text-xs max-w-[200px] leading-relaxed">
-          Toca un área del diagrama o una de las "Otras zonas" para ver y marcar sus piezas.
+          Toca un área del diagrama o una zona de la lista para ver y marcar sus piezas.
         </p>
       </div>
     );

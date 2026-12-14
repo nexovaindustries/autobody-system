@@ -609,6 +609,9 @@ class ApiMockClient {
 
         if (existingVeh) {
           vehiculoId = existingVeh.id;
+          if (vData.tipo) {
+            await supabase.from('vehicles').update({ tipo: vData.tipo, updatedAt: new Date().toISOString() }).eq('id', existingVeh.id);
+          }
         } else {
           const newVehId = generateUUID();
           const { data: newVeh, error: vError } = await supabase
@@ -621,6 +624,7 @@ class ApiMockClient {
               anio: vData.anio || null,
               color: vData.color || null,
               kilometraje: vData.kilometraje || null,
+              tipo: vData.tipo || 'LIVIANO',
               customerId: clienteId,
               updatedAt: new Date().toISOString()
             })

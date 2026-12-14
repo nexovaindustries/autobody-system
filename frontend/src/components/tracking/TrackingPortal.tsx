@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Search, Clock, CheckCircle, AlertTriangle, Package } from 'lucide-react';
 import { api } from '@/lib/api';
 import clsx from 'clsx';
+import { InstallButton } from '@/components/ui/Pwa';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 
@@ -37,6 +38,15 @@ function formatDate(date: string | undefined) {
 }
 
 export default function TrackingPortal() {
+  // Si el cliente instala la app desde aquí, que abra directo en el portal (no en el login del taller)
+  useEffect(() => {
+    const link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+    if (!link) return;
+    const original = link.getAttribute('href');
+    link.setAttribute('href', 'manifest-portal.webmanifest');
+    return () => { if (original) link.setAttribute('href', original); };
+  }, []);
+
   const [placa, setPlaca] = useState('');
   const [dni, setDni] = useState('');
   const [busqueda, setBusqueda] = useState<{ placa: string; dni: string } | null>(null);
@@ -113,6 +123,7 @@ export default function TrackingPortal() {
             </div>
           </div>
         </form>
+        <InstallButton className="-mt-4 mb-8 max-w-xs mx-auto" />
 
         {isError && (
           <div className="card p-6 text-center border-red-500/30">

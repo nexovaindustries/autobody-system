@@ -173,8 +173,55 @@ export default function OrderList() {
       {/* Count */}
       <p className="text-xs text-slate-500">{total} orden{total !== 1 ? 'es' : ''} encontrada{total !== 1 ? 's' : ''}</p>
 
+      {/* Tarjetas (celular / tablet vertical) */}
+      <div className="lg:hidden flex flex-col gap-3">
+        {isLoading && [...Array(3)].map((_, i) => <div key={i} className="card h-24 animate-pulse" />)}
+        {!isLoading && orders.length === 0 && (
+          <div className="card p-8 text-center text-slate-500">No se encontraron órdenes</div>
+        )}
+        {orders.map(order => {
+          const stage = ORDER_STATUS_TO_STAGE[order.status];
+          return (
+            <button
+              key={order.id}
+              type="button"
+              onClick={() => setSelectedOrder(order)}
+              className="card p-4 text-left active:bg-surface-800 transition-colors"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-mono text-brand-600 font-semibold">{order.codigoSeguimiento}</p>
+                  <p className="text-slate-800 font-medium truncate">{order.cliente.nombre}</p>
+                  <p className="text-slate-500 text-xs">{order.cliente.telefono}</p>
+                </div>
+                <span className={clsx('badge border shrink-0', STAGE_COLORS[stage])}>
+                  {order.status === 'ESPERANDO_REPUESTOS' && <AlertCircle size={11} />}
+                  {ORDER_STATUS_LABELS[order.status]}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-3 mt-3 pt-3 border-t border-surface-750 text-xs text-slate-500">
+                <span><span className="font-mono text-slate-800">{order.vehiculo.placa}</span> · {order.vehiculo.marca} {order.vehiculo.modelo}</span>
+                <span className="flex items-center gap-1 shrink-0">
+                  {format(new Date(order.createdAt), 'dd/MM/yy', { locale: es })}
+                  <ChevronRight size={14} />
+                </span>
+              </div>
+              {order.tecnico?.name && <p className="text-[11px] text-slate-500 mt-1">Técnico: {order.tecnico.name}</p>}
+            </button>
+          );
+        })}
+      </div>
+
+      {totalPages > 1 && (
+        <div className="lg:hidden flex justify-center gap-2 mb-4">
+          <button disabled={page === 1} onClick={() => setPage(p => p - 1)} className="btn-secondary px-3 text-sm disabled:opacity-40">← Anterior</button>
+          <span className="flex items-center px-4 text-sm text-slate-500">{page} / {totalPages}</span>
+          <button disabled={page === totalPages} onClick={() => setPage(p => p + 1)} className="btn-secondary px-3 text-sm disabled:opacity-40">Siguiente →</button>
+        </div>
+      )}
+
       {/* Table */}
-      <div className="card overflow-hidden">
+      <div className="card overflow-hidden hidden lg:block">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>

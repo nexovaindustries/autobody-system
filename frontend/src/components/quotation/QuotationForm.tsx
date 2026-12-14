@@ -6,7 +6,7 @@ import { ASEGURADORAS, InterventionType, INTERVENTION_LABELS } from '@autobody/s
 import { api } from '@/lib/api';
 import VehicleDiagram from '../vehicle/VehicleDiagram';
 import ZonePanel from '../vehicle/ZonePanel';
-import { ZONE_BY_ID, ZONES_BY_VIEW } from '../vehicle/vehicleZonesConfig';
+import { ZONE_BY_ID, ZONES_BY_VIEW, TIPOS_VEHICULO, TipoVehiculo, zonasDeLista } from '../vehicle/vehicleZonesConfig';
 import { Baremo, DEFAULT_BAREMO, horasPara, redondear2, NivelDanio, NIVELES_DANIO } from '@/lib/baremo';
 import { comprimirImagen, formatoKB, MAX_FOTOS } from '@/lib/imagenes';
 import { Moneda, simboloMoneda } from '@/lib/moneda';
@@ -53,6 +53,16 @@ export default function QuotationForm({ onSuccess }: { onSuccess?: (data: unknow
 
   const [cliente, setCliente] = useState({ nombre: '', dni_ruc: '', telefono: '', email: '' });
   const [vehiculo, setVehiculo] = useState({ placa: '', marca: '', modelo: '', anio: '', color: '', kilometraje: '' });
+  const [tipoVehiculo, setTipoVehiculo] = useState<TipoVehiculo>('LIVIANO');
+  const zonasLista = tipoVehiculo === 'LIVIANO' ? ZONES_BY_VIEW.extra : zonasDeLista(tipoVehiculo);
+  const gruposLista = [...new Set(zonasLista.map(z => (z as any).grupo || 'Otras zonas'))];
+  const zonasParaFotos = Object.values(ZONE_BY_ID).filter(z => (z.vehiculo ?? 'LIVIANO') === tipoVehiculo);
+  const cambiarTipoVehiculo = (t: TipoVehiculo) => {
+    if (t === tipoVehiculo) return;
+    if (items.length > 0 && !window.confirm('Ya hay piezas marcadas. ¿Cambiar el tipo de vehículo? Las piezas marcadas se mantienen.')) return;
+    setTipoVehiculo(t);
+    setActiveZone(null);
+  };
   const [meta, setMeta] = useState({
     aseguradora: 'Particular',
     numeroSiniestro: '',
@@ -294,6 +304,7 @@ export default function QuotationForm({ onSuccess }: { onSuccess?: (data: unknow
         anio: vehiculo.anio ? Number(vehiculo.anio) : undefined,
         color: vehiculo.color || undefined,
         kilometraje: vehiculo.kilometraje ? Number(vehiculo.kilometraje) : undefined,
+        tipo: tipoVehiculo,
       },
       aseguradora: meta.aseguradora,
       numeroSiniestro: meta.numeroSiniestro || undefined,
@@ -338,8 +349,8 @@ export default function QuotationForm({ onSuccess }: { onSuccess?: (data: unknow
             <span className="w-6 h-6 bg-brand-500 text-white rounded-full flex items-center justify-center text-xs">1</span>
             Datos del Cliente
           </h3>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="col-span-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="sm:col-span-2">
               <label className="label">Nombre completo / Razón social *</label>
               <input className="input" value={cliente.nombre} onChange={e => setCliente(p => ({ ...p, nombre: e.target.value }))} placeholder="Juan García López" required />
             </div>
@@ -351,7 +362,7 @@ export default function QuotationForm({ onSuccess }: { onSuccess?: (data: unknow
               <label className="label">Teléfono *</label>
               <input className="input" inputMode="tel" value={cliente.telefono} onChange={e => setCliente(p => ({ ...p, telefono: e.target.value }))} placeholder="987 654 321" required />
             </div>
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <label className="label">Email</label>
               <input className="input" type="email" value={cliente.email} onChange={e => setCliente(p => ({ ...p, email: e.target.value }))} placeholder="correo@ejemplo.com" />
             </div>
@@ -363,7 +374,22 @@ export default function QuotationForm({ onSuccess }: { onSuccess?: (data: unknow
             <span className="w-6 h-6 bg-brand-500 text-white rounded-full flex items-center justify-center text-xs">2</span>
             Datos del Vehículo
           </h3>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="mb-3">
+            <span className="label">Tipo de vehículo *</span>
+            <div className="grid grid-cols-3 rounded-lg border border-surface-700 overflow-hidden">
+              {TIPOS_VEHICULO.map(t => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => cambiarTipoVehiculo(t.id)}
+                  className={clsx('min-h-[44px] text-xs sm:text-sm font-semibold px-2', tipoVehiculo === t.id ? 'bg-brand-500 text-white' : 'bg-white text-slate-600')}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="label">Placa *</label>
               <input className="input font-mono uppercase" value={vehiculo.placa} onChange={e => setVehiculo(p => ({ ...p, placa: e.target.value.toUpperCase() }))} placeholder="ABC-123" required />
@@ -374,11 +400,11 @@ export default function QuotationForm({ onSuccess }: { onSuccess?: (data: unknow
             </div>
             <div>
               <label className="label">Marca *</label>
-              <input className="input" value={vehiculo.marca} onChange={e => setVehiculo(p => ({ ...p, marca: e.target.value }))} placeholder="Toyota" required />
+              <input className="input" value={vehiculo.marca} onChange={e => setVehiculo(p => ({ ...p, marca: e.target.value }))} placeholder={tipoVehiculo === 'LIVIANO' ? 'Toyota' : 'Volvo / Scania'} required />
             </div>
             <div>
               <label className="label">Modelo *</label>
-              <input className="input" value={vehiculo.modelo} onChange={e => setVehiculo(p => ({ ...p, modelo: e.target.value }))} placeholder="Corolla / Hilux" required />
+              <input className="input" value={vehiculo.modelo} onChange={e => setVehiculo(p => ({ ...p, modelo: e.target.value }))} placeholder={tipoVehiculo === 'BUS' ? 'K410 / O500' : tipoVehiculo === 'TRACTO' ? 'FH 460 / Actros' : 'Corolla / Hilux'} required />
             </div>
             <div>
               <label className="label">Año</label>
@@ -415,17 +441,20 @@ export default function QuotationForm({ onSuccess }: { onSuccess?: (data: unknow
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div className="flex flex-col gap-4">
-            <VehicleDiagram
-              selectedZones={selectedZoneIds}
-              onZoneClick={handleZoneClick}
-              activeZone={activeZone ?? undefined}
-              selectedSubcomponents={selectedSubcomponents}
-            />
-            {/* Zonas sin dibujo */}
-            <div>
-              <p className="label flex items-center gap-1.5"><Layers size={12} /> Otras zonas</p>
+            {tipoVehiculo === 'LIVIANO' && (
+              <VehicleDiagram
+                selectedZones={selectedZoneIds}
+                onZoneClick={handleZoneClick}
+                activeZone={activeZone ?? undefined}
+                selectedSubcomponents={selectedSubcomponents}
+              />
+            )}
+            {/* Zonas de lista (sin dibujo): las "otras zonas" del liviano o todas las del pesado */}
+            {gruposLista.map(grupo => (
+            <div key={grupo}>
+              <p className="label flex items-center gap-1.5"><Layers size={12} /> {tipoVehiculo === 'LIVIANO' ? 'Otras zonas' : grupo}</p>
               <div className="flex flex-wrap gap-2">
-                {ZONES_BY_VIEW.extra.map(z => {
+                {zonasLista.filter(z => ((z as any).grupo || 'Otras zonas') === grupo).map(z => {
                   const n = cuentaPorZona(z.id);
                   return (
                     <button
@@ -447,6 +476,7 @@ export default function QuotationForm({ onSuccess }: { onSuccess?: (data: unknow
                 })}
               </div>
             </div>
+            ))}
           </div>
           <ZonePanel
             zoneId={activeZone}
@@ -648,7 +678,7 @@ export default function QuotationForm({ onSuccess }: { onSuccess?: (data: unknow
           <span className="w-6 h-6 bg-brand-500 text-white rounded-full flex items-center justify-center text-xs">5</span>
           Detalles Adicionales
         </h3>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div>
             <label className="label">Tiempo estimado (días) *</label>
             <input type="number" inputMode="numeric" className="input" min="1" value={meta.tiempoEstimadoDias}
@@ -664,7 +694,7 @@ export default function QuotationForm({ onSuccess }: { onSuccess?: (data: unknow
             <input type="number" inputMode="numeric" className="input" min="1" value={meta.validezDias}
               onChange={e => setMeta(p => ({ ...p, validezDias: Number(e.target.value) }))} />
           </div>
-          <div className="col-span-2">
+          <div className="sm:col-span-2">
             <label className="label">Notas / Observaciones</label>
             <textarea className="input resize-none" rows={3} value={meta.notas}
               onChange={e => setMeta(p => ({ ...p, notas: e.target.value }))}
@@ -720,7 +750,7 @@ export default function QuotationForm({ onSuccess }: { onSuccess?: (data: unknow
                   onChange={e => setFotos(prev => prev.map(x => x.id === f.id ? { ...x, zonaId: e.target.value } : x))}
                 >
                   <option value="">Vista general</option>
-                  {Object.values(ZONE_BY_ID).map(z => <option key={z.id} value={z.id}>{z.label}</option>)}
+                  {zonasParaFotos.map(z => <option key={z.id} value={z.id}>{z.label}</option>)}
                 </select>
               </div>
             ))}
@@ -729,14 +759,14 @@ export default function QuotationForm({ onSuccess }: { onSuccess?: (data: unknow
       </div>
 
       {/* Submit */}
-      <div className="flex items-center justify-between gap-4">
-        <p className="text-sm text-slate-500">
+      <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+        <p className="text-sm text-slate-500 text-center sm:text-left">
           {items.length === 0 ? 'Selecciona zonas y piezas para agregar ítems' : `${items.length} ítem${items.length !== 1 ? 's' : ''} · Total: ${simbolo} ${total.toFixed(2)}`}
         </p>
         <button
           type="submit"
           disabled={mutation.isPending || items.length === 0}
-          className={clsx('btn-primary gap-2 px-6', mutation.isPending && 'opacity-70')}
+          className={clsx('btn-primary gap-2 px-6 w-full sm:w-auto', mutation.isPending && 'opacity-70')}
         >
           <FileText size={16} />
           {mutation.isPending ? (fotos.length ? 'Guardando y subiendo fotos...' : 'Generando proforma...') : 'Generar Proforma PDF'}

@@ -72,10 +72,10 @@ export default function QuotationsPage() {
 
   if (showForm) {
     return (
-      <div className="p-6">
-        <div className="flex items-center gap-4 mb-6">
+      <div className="p-4 md:p-6">
+        <div className="flex items-center gap-3 md:gap-4 mb-4 md:mb-6">
           <button onClick={() => setShowForm(false)} className="btn-secondary gap-2">
-            ← Volver
+            ← <span className="hidden sm:inline">Volver</span>
           </button>
           <div>
             <h1 className="text-xl font-bold text-slate-800">Nueva Proforma</h1>
@@ -95,7 +95,7 @@ export default function QuotationsPage() {
   }
 
   return (
-    <div className="p-6">
+    <div className="p-4 md:p-6">
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-slate-800">Proformas</h1>
@@ -119,7 +119,65 @@ export default function QuotationsPage() {
         </div>
       </div>
 
-      <div className="card overflow-hidden">
+      {/* Tarjetas (celular / tablet vertical) */}
+      <div className="lg:hidden flex flex-col gap-3 mb-4">
+        {quotations.length === 0 && (
+          <div className="card p-8 text-center text-slate-500">
+            No se encontraron proformas. <button onClick={() => setShowForm(true)} className="text-brand-600 underline">Crear la primera</button>
+          </div>
+        )}
+        {quotations.map((q: any) => (
+          <div key={q.id} className="card p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="font-mono text-brand-600 font-semibold">{q.numero}</p>
+                <p className="text-slate-800 font-medium truncate">{q.cliente.nombre}</p>
+                <p className="text-xs text-slate-500">
+                  <span className="font-mono text-slate-700">{q.vehiculo.placa}</span> · {q.vehiculo.marca} {q.vehiculo.modelo}
+                </p>
+              </div>
+              <div className="text-right shrink-0">
+                <p className="font-mono font-bold text-slate-800">{simboloMoneda(q.moneda)} {Number(q.total).toFixed(2)}</p>
+                <span className={clsx(
+                  'badge border mt-1',
+                  q.aprobada ? 'text-green-600 bg-green-500/10 border-green-500/30' : 'text-slate-500 bg-surface-800 border-surface-600'
+                )}>
+                  {q.aprobada ? <><CheckCircle size={11} /> Aprobada</> : <><Clock size={11} /> Pendiente</>}
+                </span>
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-2 mt-3 pt-3 border-t border-surface-750">
+              <span className="text-xs text-slate-500">{q.aseguradora} · {format(new Date(q.createdAt), 'dd/MM/yy', { locale: es })}</span>
+              <div className="flex gap-2">
+                {!q.aprobada && (
+                  <button
+                    onClick={() => {
+                      if (window.confirm(`¿Aprobar la proforma ${q.numero} y crear la orden de trabajo?`)) approveMutation.mutate(q.id);
+                    }}
+                    disabled={approveMutation.isPending}
+                    className="btn-secondary px-3 text-green-700 gap-1.5 text-sm"
+                  >
+                    <CheckCircle size={16} /> Aprobar
+                  </button>
+                )}
+                <button onClick={() => handlePrint(q.id)} className="btn-secondary px-3 gap-1.5 text-sm">
+                  <Printer size={16} /> Imprimir
+                </button>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {totalPages > 1 && (
+        <div className="lg:hidden flex justify-center gap-2 mb-4">
+          <button disabled={page === 1} onClick={() => setPage(p => p - 1)} className="btn-secondary px-3 text-sm disabled:opacity-40">← Anterior</button>
+          <span className="flex items-center px-4 text-sm text-slate-500">{page} / {totalPages}</span>
+          <button disabled={page === totalPages} onClick={() => setPage(p => p + 1)} className="btn-secondary px-3 text-sm disabled:opacity-40">Siguiente →</button>
+        </div>
+      )}
+
+      <div className="card overflow-hidden hidden lg:block">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>

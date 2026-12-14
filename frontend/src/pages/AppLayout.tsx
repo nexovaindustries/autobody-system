@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Outlet, Navigate } from 'react-router-dom';
 import { useAuthStore } from '@/stores/authStore';
 import { supabase } from '@/lib/supabase';
-import Sidebar from '@/components/ui/Sidebar';
+import Sidebar, { MobileHeader, BottomNav } from '@/components/ui/Sidebar';
+import { OfflineBanner } from '@/components/ui/Pwa';
 
 export default function AppLayout() {
   const { isAuthenticated, user, setUser, logout } = useAuthStore();
@@ -43,15 +44,21 @@ export default function AppLayout() {
 
   if (!isAuthenticated) return <Navigate to="/login" replace />;
   if (verificando) {
-    return <div className="h-screen flex items-center justify-center text-slate-500 text-sm">Cargando…</div>;
+    return <div className="h-[100dvh] flex items-center justify-center text-slate-500 text-sm">Cargando…</div>;
   }
 
   return (
-    <div className="flex h-screen overflow-hidden">
+    <div className="flex h-[100dvh] overflow-hidden">
       <Sidebar />
-      <main className="flex-1 overflow-y-auto">
-        <Outlet />
-      </main>
+      <div className="flex-1 flex flex-col min-w-0">
+        <MobileHeader />
+        <OfflineBanner />
+        {/* En celular se deja espacio para la barra de pestañas de abajo */}
+        <main className="flex-1 overflow-y-auto pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
+          <Outlet />
+        </main>
+      </div>
+      <BottomNav />
     </div>
   );
 }

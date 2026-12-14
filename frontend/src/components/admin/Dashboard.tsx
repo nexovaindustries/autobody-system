@@ -27,14 +27,14 @@ interface DashboardStats {
 
 function StatCard({ label, value, icon: Icon, sub }: { label: string; value: string | number; icon: React.ElementType; sub?: string }) {
   return (
-    <div className="card p-5">
-      <div className="flex items-start justify-between">
-        <div>
-          <p className="text-xs text-slate-500 uppercase tracking-wider">{label}</p>
-          <p className="text-3xl font-bold text-slate-800 mt-1">{value}</p>
+    <div className="card p-4 md:p-5">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-[11px] md:text-xs text-slate-500 uppercase tracking-wider">{label}</p>
+          <p className="text-xl sm:text-2xl md:text-3xl font-bold text-slate-800 mt-1 break-words">{value}</p>
           {sub && <p className="text-xs text-slate-500 mt-1">{sub}</p>}
         </div>
-        <div className="p-2 bg-brand-500/10 rounded-lg">
+        <div className="p-2 bg-brand-500/10 rounded-lg shrink-0 hidden sm:block">
           <Icon size={20} className="text-brand-600" />
         </div>
       </div>
@@ -53,7 +53,7 @@ export default function Dashboard() {
 
   if (isLoading) {
     return (
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
         {[...Array(4)].map((_, i) => (
           <div key={i} className="card p-5 h-28 animate-pulse bg-surface-800" />
         ))}
@@ -72,7 +72,7 @@ export default function Dashboard() {
   return (
     <div className="flex flex-col gap-6">
       {/* Stats Row */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
         <StatCard label="Activos Hoy" value={stats?.activeToday ?? 0} icon={Clock} />
         <StatCard label="Esta Semana" value={stats?.activeWeek ?? 0} icon={Package} />
         <StatCard label="Total Órdenes" value={totalOrders} icon={CheckCircle} />

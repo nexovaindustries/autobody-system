@@ -1,5 +1,13 @@
 import { VehicleZone, Subcomponent } from '@autobody/shared';
 import type { CategoriaPieza } from '@/lib/baremo';
+import { ZONAS_PESADOS } from './vehicleZonesPesados';
+
+export type TipoVehiculo = 'LIVIANO' | 'TRACTO' | 'BUS';
+export const TIPOS_VEHICULO: { id: TipoVehiculo; label: string }[] = [
+  { id: 'LIVIANO', label: 'Auto / Camioneta' },
+  { id: 'TRACTO', label: 'Tracto' },
+  { id: 'BUS', label: 'Bus' },
+];
 
 /**
  * Catálogo de zonas y piezas para la proforma (autos y camionetas).
@@ -119,7 +127,7 @@ function rueda(code: string, label: string): Subcomponent[] {
   ];
 }
 
-export const VEHICLE_ZONES_CONFIG: VehicleZone[] = [
+const ZONAS_LIVIANOS: VehicleZone[] = [
   // ─── VISTA SUPERIOR ───
   {
     id: 'techo',
@@ -466,12 +474,18 @@ export const VEHICLE_ZONES_CONFIG: VehicleZone[] = [
   },
 ];
 
+export const VEHICLE_ZONES_CONFIG: VehicleZone[] = [...ZONAS_LIVIANOS, ...ZONAS_PESADOS];
+
 export const ZONE_BY_ID = Object.fromEntries(VEHICLE_ZONES_CONFIG.map(z => [z.id, z]));
+
+/** Zonas que se eligen de lista (sin diagrama) para un tipo de vehículo. */
+export const zonasDeLista = (tipo: TipoVehiculo) =>
+  VEHICLE_ZONES_CONFIG.filter(z => z.view === 'extra' && (z.vehiculo ?? 'LIVIANO') === tipo);
 export const ZONES_BY_VIEW = {
   top: VEHICLE_ZONES_CONFIG.filter(z => z.view === 'top'),
   front: VEHICLE_ZONES_CONFIG.filter(z => z.view === 'front'),
   rear: VEHICLE_ZONES_CONFIG.filter(z => z.view === 'rear'),
-  extra: VEHICLE_ZONES_CONFIG.filter(z => z.view === 'extra'),
+  extra: VEHICLE_ZONES_CONFIG.filter(z => z.view === 'extra' && (z.vehiculo ?? 'LIVIANO') === 'LIVIANO'),
 };
 
 /** Categoría del baremo declarada en el catálogo para cada pieza (por id). */
