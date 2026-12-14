@@ -5,6 +5,7 @@ import { Trash2, FileText, ChevronDown, ChevronUp, Camera, ImagePlus, X, Layers 
 import { ASEGURADORAS, InterventionType, INTERVENTION_LABELS } from '@autobody/shared';
 import { api } from '@/lib/api';
 import VehicleDiagram from '../vehicle/VehicleDiagram';
+import HeavyVehicleDiagram from '../vehicle/HeavyVehicleDiagram';
 import ZonePanel from '../vehicle/ZonePanel';
 import { ZONE_BY_ID, ZONES_BY_VIEW, TIPOS_VEHICULO, TipoVehiculo, zonasDeLista } from '../vehicle/vehicleZonesConfig';
 import { Baremo, DEFAULT_BAREMO, horasPara, redondear2, NivelDanio, NIVELES_DANIO } from '@/lib/baremo';
@@ -446,6 +447,16 @@ export default function QuotationForm({ onSuccess }: { onSuccess?: (data: unknow
                 selectedZones={selectedZoneIds}
                 onZoneClick={handleZoneClick}
                 activeZone={activeZone ?? undefined}
+                selectedSubcomponents={selectedSubcomponents}
+              />
+            )}
+            {tipoVehiculo !== 'LIVIANO' && (
+              <HeavyVehicleDiagram
+                key={tipoVehiculo}
+                tipo={tipoVehiculo}
+                selectedZones={selectedZoneIds}
+                onZoneClick={handleZoneClick}
+                activeZone={activeZone}
                 selectedSubcomponents={selectedSubcomponents}
               />
             )}
