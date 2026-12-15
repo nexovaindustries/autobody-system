@@ -9,7 +9,7 @@ const cors = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
-const ROLES = ['ADMIN', 'RECEPCIONISTA', 'TECNICO'];
+const ROLES = ['ADMIN', 'GERENCIA', 'CONTABILIDAD', 'VENTAS', 'RECEPCIONISTA', 'TECNICO'];
 const MIN_PASSWORD = 8;
 
 const json = (body: unknown, status = 200) =>

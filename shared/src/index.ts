@@ -1,6 +1,19 @@
 // Shared types between frontend and backend
 
-export type UserRole = 'ADMIN' | 'RECEPCIONISTA' | 'TECNICO';
+export type UserRole = 'ADMIN' | 'GERENCIA' | 'CONTABILIDAD' | 'VENTAS' | 'RECEPCIONISTA' | 'TECNICO';
+
+export const ROLE_LABELS: Record<UserRole, string> = {
+  ADMIN: 'Administrador',
+  GERENCIA: 'Gerencia',
+  CONTABILIDAD: 'Contabilidad',
+  VENTAS: 'Ventas',
+  RECEPCIONISTA: 'Recepcionista',
+  TECNICO: 'Técnico',
+};
+
+/** Roles que pueden crear y aprobar proformas (el ADMIN siempre puede). */
+export const ROLES_COMERCIALES: UserRole[] = ['ADMIN', 'RECEPCIONISTA', 'VENTAS'];
+export const puede = (rol: string | undefined, roles: UserRole[]) => !!rol && (rol === 'ADMIN' || roles.includes(rol as UserRole));
 
 export type InterventionType =
   | 'REEMPLAZO'

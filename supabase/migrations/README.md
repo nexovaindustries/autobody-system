@@ -1,0 +1,20 @@
+# Migraciones — proyecto autobody-sac (fycpisrqndcphhnribzo)
+
+Aplicadas (registro de Supabase, `supabase_migrations`):
+
+| Versión | Nombre | Qué hace |
+| --- | --- | --- |
+| 20261214143715 | autobody_esquema_inicial | Esquema copiado del proyecto anterior (tablas, enums, FKs) |
+| 20261214150503 | autobody_seguridad_parte_a | Cuentas de Supabase Auth, `es_personal`/`es_admin`, políticas base, RPC `seguimiento` del portal |
+| 20261214150855 | autobody_proforma_v2 | Nivel de daño, moneda/tipo de cambio, `quotation_photos` + bucket `proforma-fotos` (ver `historico/2026-12-14_proforma_v2.sql`) |
+| 20261214155310 | autobody_tipo_vehiculo | `vehicles.tipo` LIVIANO/TRACTO/BUS (ver `historico/2026-12-14_tipo_vehiculo.sql`) |
+| 20261215223948 | erp_f1_roles | Roles CONTABILIDAD, VENTAS, GERENCIA |
+| 20261215224033 | erp_f1_contadores_y_operaciones | `rol_actual`, `tiene_rol`, `contadores` + `siguiente_correlativo`, `crear_proforma`, `aprobar_proforma`, `cambiar_estado_orden` |
+| 20261215224041 | erp_f1_montos_numeric | Montos de proformas a `numeric(14,2)` |
+| 20261215224414 | erp_f1_contabilidad | `20261215_erp_f1_contabilidad.sql`: plan de cuentas, períodos, asientos, motor `registrar_operacion`, `anular_asiento`, `cerrar_periodo`, `balance_comprobacion`, auditoría |
+| 20261215224635 | erp_f1_modulos | `20261215_erp_f1_modulos.sql`: compras, repuestos/inventario, comprobantes, caja, guardianía, encuestas, check-in, producción, personal (RLS por rol) |
+
+Pendiente de pegar en el SQL Editor: `../pendiente/seguridad_parte_b.sql`
+(activa RLS en las tablas originales con reglas por rol, quita el acceso anónimo y borra `users.password`).
+
+`historico/` guarda los SQL de diseño del 14-dic (algunos se aplicaron en el proyecto anterior).

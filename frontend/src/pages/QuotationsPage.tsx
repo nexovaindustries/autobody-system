@@ -5,12 +5,16 @@ import { api } from '@/lib/api';
 import QuotationForm from '@/components/quotation/QuotationForm';
 import PrintQuotation from '@/components/quotation/PrintQuotation';
 import { simboloMoneda } from '@/lib/moneda';
+import { useAuthStore } from '@/stores/authStore';
+import { puede, ROLES_COMERCIALES } from '@autobody/shared';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import clsx from 'clsx';
 import { toast } from 'react-hot-toast';
 
 export default function QuotationsPage() {
+  const rol = useAuthStore(st => st.user?.role);
+  const comercial = puede(rol, ROLES_COMERCIALES);
   const [showForm, setShowForm] = useState(false);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
@@ -101,10 +105,12 @@ export default function QuotationsPage() {
           <h1 className="text-2xl font-bold text-slate-800">Proformas</h1>
           <p className="text-slate-500 text-sm mt-1">{data?.data?.total ?? 0} proformas en total</p>
         </div>
-        <button onClick={() => setShowForm(true)} className="btn-primary gap-2">
-          <Plus size={16} />
-          Nueva Proforma
-        </button>
+        {comercial && (
+          <button onClick={() => setShowForm(true)} className="btn-primary gap-2">
+            <Plus size={16} />
+            Nueva Proforma
+          </button>
+        )}
       </div>
 
       <div className="flex gap-3 mb-4">
@@ -149,7 +155,7 @@ export default function QuotationsPage() {
             <div className="flex items-center justify-between gap-2 mt-3 pt-3 border-t border-surface-750">
               <span className="text-xs text-slate-500">{q.aseguradora} · {format(new Date(q.createdAt), 'dd/MM/yy', { locale: es })}</span>
               <div className="flex gap-2">
-                {!q.aprobada && (
+                {!q.aprobada && comercial && (
                   <button
                     onClick={() => {
                       if (window.confirm(`¿Aprobar la proforma ${q.numero} y crear la orden de trabajo?`)) approveMutation.mutate(q.id);
@@ -233,7 +239,7 @@ export default function QuotationsPage() {
                   </td>
                   <td className="px-4 py-3 text-right">
                     <div className="inline-flex gap-1 justify-end w-full">
-                      {!q.aprobada && (
+                      {!q.aprobada && comercial && (
                         <button
                           onClick={() => {
                             if (window.confirm(`¿Está seguro de aprobar la proforma ${q.numero} y crear la orden de trabajo activa?`)) {

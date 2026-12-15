@@ -4,6 +4,10 @@ import { enSoles } from './moneda';
 
 const BUCKET_FOTOS = 'proforma-fotos';
 
+// Mensaje legible de un error de función de la base
+const errorRpc = (error: any) => ({ data: { success: false, error: (error?.message || 'Error').replace(/^.*?ERROR:s*/, '') } });
+
+
 // Helper to simulate network latency
 const delay = (ms = 100) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -562,160 +566,28 @@ class ApiMockClient {
       return invocarUsuarios({ action: 'create', name, email, password, role });
     }
 
-    // 4. POST /quotations
+    // 4. POST /quotations  (una sola transacción en la base: crear_proforma)
     if (path === '/quotations') {
-      const { cliente: cData, vehiculo: vData, aseguradora, numeroSiniestro, items: qItems, tiempoEstimadoDias, notas, validezDias, valorHora, moneda, tipoCambio, fotos } = data || {};
-      const totalHoras = redondear2(qItems.reduce((acc: number, item: any) => acc + (Number(item.horasHombre) || 0), 0));
-
-      let clienteId = data.clienteId;
-      if (!clienteId && cData) {
-        // Find existing by dni_ruc
-        let existingCust = null;
-        if (cData.dni_ruc) {
-          const { data: r } = await supabase.from('customers').select('id').eq('dni_ruc', cData.dni_ruc).maybeSingle();
-          existingCust = r;
-        }
-
-        if (existingCust) {
-          clienteId = existingCust.id;
-        } else {
-          const newCustId = generateUUID();
-          const { data: newCust, error: cError } = await supabase
-            .from('customers')
-            .insert({
-              id: newCustId,
-              nombre: cData.nombre,
-              dni_ruc: cData.dni_ruc || null,
-              telefono: cData.telefono,
-              email: cData.email || null,
-              updatedAt: new Date().toISOString()
-            })
-            .select('id')
-            .single();
-
-          if (cError) throw new Error(`Error al crear cliente: ${cError.message}`);
-          clienteId = newCust.id;
-        }
-      }
-
-      let vehiculoId = data.vehiculoId;
-      if (!vehiculoId && vData) {
-        // Find by plate
-        const { data: existingVeh } = await supabase
-          .from('vehicles')
-          .select('id')
-          .eq('placa', vData.placa.toUpperCase())
-          .maybeSingle();
-
-        if (existingVeh) {
-          vehiculoId = existingVeh.id;
-          if (vData.tipo) {
-            await supabase.from('vehicles').update({ tipo: vData.tipo, updatedAt: new Date().toISOString() }).eq('id', existingVeh.id);
-          }
-        } else {
-          const newVehId = generateUUID();
-          const { data: newVeh, error: vError } = await supabase
-            .from('vehicles')
-            .insert({
-              id: newVehId,
-              placa: vData.placa.toUpperCase(),
-              marca: vData.marca,
-              modelo: vData.modelo,
-              anio: vData.anio || null,
-              color: vData.color || null,
-              kilometraje: vData.kilometraje || null,
-              tipo: vData.tipo || 'LIVIANO',
-              customerId: clienteId,
-              updatedAt: new Date().toISOString()
-            })
-            .select('id')
-            .single();
-
-          if (vError) throw new Error(`Error al crear vehículo: ${vError.message}`);
-          vehiculoId = newVeh.id;
-        }
-      }
-
-      const subtotal = qItems.reduce((acc: number, item: any) => acc + (item.costoManoObra || 0) + (item.costoMateriales || 0), 0);
-      const igv = Math.round(subtotal * 0.18 * 100) / 100;
-      const total = Math.round((subtotal + igv) * 100) / 100;
-
-      // Generate unique quotation number
-      const { count } = await supabase.from('quotations').select('*', { count: 'exact', head: true });
-      const currentYear = new Date().getFullYear();
-      const numero = `COT-${currentYear}-${String((count || 0) + 1).padStart(4, '0')}`;
-
-      const createdById = await getUserIdFromSession();
-      if (!createdById) throw new Error('Sesión de usuario no válida');
-
-      // Create quotation record
-      const quotationId = generateUUID();
-      const { data: quotation, error: qError } = await supabase
-        .from('quotations')
-        .insert({
-          id: quotationId,
-          numero,
-          clienteId,
-          vehiculoId,
-          aseguradora,
-          numeroSiniestro: numeroSiniestro || null,
-          tiempoEstimadoDias: tiempoEstimadoDias || 5,
-          notas: notas || null,
-          validezDias: validezDias || 15,
-          subtotal,
-          igv,
-          total,
-          valorHora: Number(valorHora) > 0 ? Number(valorHora) : null,
-          totalHoras,
-          moneda: moneda === 'USD' ? 'USD' : 'PEN',
-          tipoCambio: Number(tipoCambio) > 0 ? Number(tipoCambio) : null,
-          aprobada: false,
-          createdById,
-          updatedAt: new Date().toISOString()
-        })
-        .select('*')
-        .single();
-
-      if (qError) throw new Error(`Error al guardar proforma: ${qError.message}`);
-
-      // Create items
-      const itemsToInsert = qItems.map((item: any) => ({
-        id: generateUUID(),
-        cotizacionId: quotation.id,
-        zonaId: item.zonaId,
-        zonaLabel: item.zonaLabel,
-        subcomponenteId: item.subcomponenteId,
-        subcomponenteLabel: item.subcomponenteLabel,
-        tipoIntervencion: item.tipoIntervencion,
-        descripcion: item.descripcion || null,
-        horasHombre: Number(item.horasHombre) || 0,
-        nivelDanio: item.nivelDanio || null,
-        costoManoObra: item.costoManoObra || 0,
-        costoMateriales: item.costoMateriales || 0,
-        subtotal: (item.costoManoObra || 0) + (item.costoMateriales || 0)
-      }));
-
-      const { error: itemsError } = await supabase
-        .from('quotation_items')
-        .insert(itemsToInsert);
-
-      if (itemsError) throw new Error(`Error al guardar ítems: ${itemsError.message}`);
+      const { fotos, ...payload } = data || {};
+      const { data: creada, error } = await supabase.rpc('crear_proforma', { p: payload });
+      if (error) return errorRpc(error);
 
       // Fotos (ya comprimidas en el navegador): Storage + referencia en quotation_photos
+      const createdById = await getUserIdFromSession();
       let fotosFallidas = 0;
       for (const foto of (fotos || [])) {
         const ext = foto.tipo === 'image/jpeg' ? 'jpg' : 'webp';
-        const path = `${quotation.id}/${generateUUID()}.${ext}`;
-        const { error: upErr } = await supabase.storage.from(BUCKET_FOTOS).upload(path, foto.blob, {
+        const fotoPath = `${creada.id}/${generateUUID()}.${ext}`;
+        const { error: upErr } = await supabase.storage.from(BUCKET_FOTOS).upload(fotoPath, foto.blob, {
           contentType: foto.tipo, cacheControl: '31536000', upsert: false,
         });
         if (upErr) { fotosFallidas++; continue; }
         const { error: rowErr } = await supabase.from('quotation_photos').insert({
           id: generateUUID(),
-          cotizacionId: quotation.id,
+          cotizacionId: creada.id,
           zonaId: foto.zonaId || null,
           zonaLabel: foto.zonaLabel || null,
-          path,
+          path: fotoPath,
           bytes: foto.blob.size,
           width: foto.width,
           height: foto.height,
@@ -724,122 +596,20 @@ class ApiMockClient {
         if (rowErr) fotosFallidas++;
       }
 
-      // Fetch related data individually (avoids Supabase FK requirement)
-      const [clienteRes, vehiculoRes, insertedItemsRes, createdByRes] = await Promise.all([
-        supabase.from('customers').select('*').eq('id', clienteId).single(),
-        supabase.from('vehicles').select('*').eq('id', vehiculoId).single(),
-        supabase.from('quotation_items').select('*').eq('cotizacionId', quotation.id),
-        supabase.from('users').select('id, name').eq('id', createdById).single(),
-      ]);
-
-      const fullQuotation = {
-        ...quotation,
-        cliente: clienteRes.data || null,
-        vehiculo: vehiculoRes.data || null,
-        items: insertedItemsRes.data || [],
-        createdBy: createdByRes.data || null,
-        fotos: [],
-        fotosFallidas,
-      };
-
-      return { data: { success: true, data: fullQuotation } };
+      return { data: { success: true, data: { id: creada.id, numero: creada.numero, fotos: [], fotosFallidas } } };
     }
 
-    // 5. POST /orders
+    // 5. POST /orders  (aprobar proforma = crear orden, en una transacción: aprobar_proforma)
     if (path === '/orders') {
       const { cotizacionId, tecnicoId, notas, fechaEstimadaEntrega } = data || {};
-      
-      const { data: quotation, error: qError } = await supabase
-        .from('quotations')
-        .select('*')
-        .eq('id', cotizacionId)
-        .single();
-
-      if (qError || !quotation) {
-        return { data: { success: false, error: 'Proforma no encontrada' } };
-      }
-
-      // Check if order already exists
-      const { data: existingOrd } = await supabase
-        .from('orders')
-        .select('id')
-        .eq('cotizacionId', cotizacionId)
-        .maybeSingle();
-
-      if (existingOrd) {
-        return { data: { success: false, error: 'Ya existe una orden para esta proforma' } };
-      }
-
-      // Generate unique tracking code (6 characters alphanumeric uppercase)
-      const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-      let trackingCode = '';
-      for (let i = 0; i < 10; i++) {
-        let cand = '';
-        for (let j = 0; j < 6; j++) {
-          cand += chars.charAt(Math.floor(Math.random() * chars.length));
-        }
-        const { data: check } = await supabase.from('orders').select('id').eq('codigoSeguimiento', cand).maybeSingle();
-        if (!check) {
-          trackingCode = cand;
-          break;
-        }
-      }
-
-      const creatorId = await getUserIdFromSession();
-      if (!creatorId) throw new Error('Sesión de usuario no válida');
-
-      // Create Order
-      const orderId = generateUUID();
-      const { data: newOrder, error: oError } = await supabase
-        .from('orders')
-        .insert({
-          id: orderId,
-          codigoSeguimiento: trackingCode,
-          cotizacionId,
-          clienteId: quotation.clienteId,
-          vehiculoId: quotation.vehiculoId,
-          tecnicoId: tecnicoId || null,
-          notas: notas || null,
-          fechaEstimadaEntrega: fechaEstimadaEntrega || null,
-          status: 'RECIBIDO',
-          updatedAt: new Date().toISOString()
-        })
-        .select('*')
-        .single();
-
-      if (oError) throw new Error(oError.message);
-
-      // Create Status Log
-      const { error: logError } = await supabase
-        .from('order_status_logs')
-        .insert({
-          id: generateUUID(),
-          orderId: newOrder.id,
-          status: 'RECIBIDO',
-          mensaje: 'Vehículo recibido en taller',
-          userId: creatorId
-        });
-
-      if (logError) throw new Error(logError.message);
-
-      // Approve quotation
-      await supabase.from('quotations').update({ aprobada: true }).eq('id', cotizacionId);
-
-      // Get full order
-      const { data: fullOrder } = await supabase
-        .from('orders')
-        .select(`
-          *,
-          cliente:customers(*),
-          vehiculo:vehicles(*),
-          tecnico:users(id, name),
-          cotizacion:quotations(*, items:quotation_items(*)),
-          statusLogs:order_status_logs(*, user:users(id, name))
-        `)
-        .eq('id', newOrder.id)
-        .single();
-
-      return { data: { success: true, data: fullOrder } };
+      const { data: orden, error } = await supabase.rpc('aprobar_proforma', {
+        p_cotizacion_id: cotizacionId,
+        p_tecnico_id: tecnicoId || null,
+        p_notas: notas || null,
+        p_fecha_estimada: fechaEstimadaEntrega || null,
+      });
+      if (error) return errorRpc(error);
+      return { data: { success: true, data: orden } };
     }
 
     throw new Error(`Endpoint POST desconocido: ${path}`);
@@ -887,44 +657,19 @@ class ApiMockClient {
       return { data: { success: true, data: quotation } };
     }
 
-    // 3. PATCH /orders/:id/status
+    // 3. PATCH /orders/:id/status  (estado + historial en una transacción: cambiar_estado_orden)
     if (path.startsWith('/orders/') && path.endsWith('/status')) {
       const id = path.split('/')[2];
       const { status, mensaje, tecnicoId } = data || {};
+      const { error } = await supabase.rpc('cambiar_estado_orden', {
+        p_orden_id: id,
+        p_status: status,
+        p_mensaje: mensaje || null,
+        p_tecnico_id: tecnicoId ?? null,
+        p_cambiar_tecnico: tecnicoId !== undefined,
+      });
+      if (error) return errorRpc(error);
 
-      const userId = await getUserIdFromSession();
-      if (!userId) throw new Error('Sesión de usuario no válida');
-
-      const updatePayload: any = {
-        status,
-        mensajeCliente: mensaje || null
-      };
-      if (tecnicoId !== undefined) {
-        updatePayload.tecnicoId = tecnicoId;
-      }
-
-      // Update Order Status
-      const { error: oError } = await supabase
-        .from('orders')
-        .update(updatePayload)
-        .eq('id', id);
-
-      if (oError) throw new Error(oError.message);
-
-      // Create log
-      const { error: logError } = await supabase
-        .from('order_status_logs')
-        .insert({
-          id: generateUUID(),
-          orderId: id,
-          status,
-          mensaje: mensaje || 'Actualización de estado en taller',
-          userId
-        });
-
-      if (logError) throw new Error(logError.message);
-
-      // Get full order response
       const { data: fullOrder } = await supabase
         .from('orders')
         .select(`
@@ -936,11 +681,9 @@ class ApiMockClient {
         `)
         .eq('id', id)
         .single();
-
       if (fullOrder && fullOrder.statusLogs) {
         fullOrder.statusLogs.sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
       }
-
       return { data: { success: true, data: fullOrder } };
     }
 

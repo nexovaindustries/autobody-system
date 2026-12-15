@@ -1,19 +1,25 @@
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
-import { Plus, Shield, UserCheck, Wrench } from 'lucide-react';
+import { Plus, Shield, UserCheck, Wrench, Briefcase, Calculator, ShoppingBag } from 'lucide-react';
 import { api } from '@/lib/api';
-import { UserRole } from '@autobody/shared';
+import { UserRole, ROLE_LABELS } from '@autobody/shared';
 import clsx from 'clsx';
 
 const ROLE_COLORS: Record<string, string> = {
   ADMIN: 'text-red-600 bg-red-500/10 border-red-500/30',
+  GERENCIA: 'text-violet-600 bg-violet-500/10 border-violet-500/30',
+  CONTABILIDAD: 'text-emerald-600 bg-emerald-500/10 border-emerald-500/30',
+  VENTAS: 'text-sky-600 bg-sky-500/10 border-sky-500/30',
   RECEPCIONISTA: 'text-blue-600 bg-blue-500/10 border-blue-500/30',
   TECNICO: 'text-amber-600 bg-amber-500/10 border-amber-500/30',
 };
 
 const ROLE_ICONS: Record<string, React.ElementType> = {
   ADMIN: Shield,
+  GERENCIA: Briefcase,
+  CONTABILIDAD: Calculator,
+  VENTAS: ShoppingBag,
   RECEPCIONISTA: UserCheck,
   TECNICO: Wrench,
 };
@@ -57,9 +63,7 @@ function CreateUserModal({ onClose }: { onClose: () => void }) {
           <div>
             <label className="label">Rol</label>
             <select className="select" value={form.role} onChange={e => setForm(p => ({ ...p, role: e.target.value as UserRole }))}>
-              <option value="RECEPCIONISTA">Recepcionista</option>
-              <option value="TECNICO">Técnico</option>
-              <option value="ADMIN">Administrador</option>
+              {(Object.keys(ROLE_LABELS) as UserRole[]).map(r => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
             </select>
           </div>
         </div>

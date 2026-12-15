@@ -8,9 +8,13 @@ const NAV_ITEMS = [
   { to: '/app/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
   { to: '/app/cotizaciones', icon: FileText, label: 'Proformas' },
   { to: '/app/ordenes', icon: ClipboardList, label: 'Órdenes' },
-  { to: '/app/baremo', icon: Timer, label: 'Baremo HH', adminOnly: true },
-  { to: '/app/usuarios', icon: Users, label: 'Usuarios', adminOnly: true },
-];
+  { to: '/app/baremo', icon: Timer, label: 'Baremo HH', roles: ['GERENCIA'] },
+  { to: '/app/usuarios', icon: Users, label: 'Usuarios', roles: [] },
+] as { to: string; icon: React.ElementType; label: string; roles?: string[] }[];
+
+// Sin "roles": lo ve todo el personal. Con "roles": esos roles y el ADMIN.
+const visible = (item: { roles?: string[] }, rol?: string) =>
+  !item.roles || rol === 'ADMIN' || (!!rol && item.roles.includes(rol));
 
 export default function Sidebar() {
   const { user, logout } = useAuthStore();
@@ -41,7 +45,7 @@ export default function Sidebar() {
 
       {/* Nav */}
       <nav className="flex-1 p-2 flex flex-col gap-1">
-        {NAV_ITEMS.filter(item => !item.adminOnly || user?.role === 'ADMIN').map(item => (
+        {NAV_ITEMS.filter(item => visible(item, user?.role)).map(item => (
           <NavLink
             key={item.to}
             to={item.to}
@@ -109,7 +113,7 @@ export function MobileHeader() {
 /** Celular: pestañas fijas abajo. */
 export function BottomNav() {
   const { user } = useAuthStore();
-  const items = NAV_ITEMS.filter(item => !item.adminOnly || user?.role === 'ADMIN');
+  const items = NAV_ITEMS.filter(item => visible(item, user?.role));
   return (
     <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-surface-900/95 backdrop-blur border-t border-surface-800 pb-[env(safe-area-inset-bottom)]">
       <div className="flex">
