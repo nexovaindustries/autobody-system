@@ -2,9 +2,10 @@ import { VehicleZone, Subcomponent } from '@autobody/shared';
 import type { CategoriaPieza } from '@/lib/baremo';
 import { ZONAS_PESADOS } from './vehicleZonesPesados';
 
-export type TipoVehiculo = 'LIVIANO' | 'TRACTO' | 'BUS' | 'CAMION';
+export type TipoVehiculo = 'LIVIANO' | 'VAN' | 'TRACTO' | 'BUS' | 'CAMION';
 export const TIPOS_VEHICULO: { id: TipoVehiculo; label: string }[] = [
   { id: 'LIVIANO', label: 'Auto / Camioneta' },
+  { id: 'VAN', label: 'Van / Minivan' },
   { id: 'TRACTO', label: 'Tracto' },
   { id: 'BUS', label: 'Bus' },
   { id: 'CAMION', label: 'Camión' },

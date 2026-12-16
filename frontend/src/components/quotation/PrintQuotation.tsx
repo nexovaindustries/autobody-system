@@ -163,7 +163,7 @@ export default function PrintQuotation({ quotation }: PrintQuotationProps) {
               {quotation.vehiculo.tipo && quotation.vehiculo.tipo !== 'LIVIANO' && (
                 <tr>
                   <th className="font-semibold text-gray-600 py-0.5">Tipo:</th>
-                  <td className="text-gray-900 py-0.5">{quotation.vehiculo.tipo === 'BUS' ? 'Bus' : quotation.vehiculo.tipo === 'CAMION' ? 'Camión' : 'Tracto'}</td>
+                  <td className="text-gray-900 py-0.5">{({ BUS: 'Bus', CAMION: 'Camión', VAN: 'Van / Minivan', TRACTO: 'Tracto' } as Record<string, string>)[quotation.vehiculo.tipo as string] ?? 'Tracto'}</td>
                 </tr>
               )}
               {quotation.vehiculo.anio && (

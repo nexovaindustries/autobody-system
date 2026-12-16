@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
-import { Trash2, FileText, Camera, ImagePlus, X, Layers, Plus, AlertTriangle } from 'lucide-react';
+import { Trash2, FileText, Camera, ImagePlus, X, Layers, Plus, AlertTriangle, Maximize2, Minimize2 } from 'lucide-react';
 import { InterventionType } from '@autobody/shared';
 import { api } from '@/lib/api';
 import { supabase } from '@/lib/supabase';
@@ -32,7 +32,12 @@ interface Linea {
   horasHombre?: number | string; panos?: number | string; costoManoObra?: number | string;
 }
 
-interface Pieza { zonaId: string; subcomponenteId: string; tipoIntervencion: InterventionType; nivel: NivelDanio }
+interface Pieza { zonaId: string; subcomponenteId: string; tipoIntervencion: InterventionType; nivel: NivelDanio; panos?: number }
+
+/** Trabajos que llevan pintura (y por eso paños). */
+const CON_PINTURA = new Set<InterventionType>(['REEMPLAZO', 'MASILLA_Y_PINTURA', 'PINTURA_SOLAMENTE']);
+const PANOS_RAPIDOS = [0.25, 0.5, 0.75, 1, 1.5, 2, 3];
+const fmtPanos = (p: number) => ({ 0.25: '¼', 0.5: '½', 0.75: '¾', 1.5: '1½', 2.5: '2½' } as Record<number, string>)[p] ?? String(p);
 interface FotoLocal { id: string; blob: Blob; url: string; tipo: 'image/webp' | 'image/jpeg'; width: number; height: number; originalBytes: number; zonaId: string }
 
 const SECCIONES: { id: Seccion; titulo: string }[] = [
@@ -110,6 +115,14 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
 
   // ─── Piezas del diagrama → líneas ───
   const [activeZone, setActiveZone] = useState<string | null>(null);
+  const [ampliado, setAmpliado] = useState(false);
+  useEffect(() => {
+    if (!ampliado) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setAmpliado(false); };
+    window.addEventListener('keydown', esc);
+    document.body.style.overflow = 'hidden';
+    return () => { window.removeEventListener('keydown', esc); document.body.style.overflow = ''; };
+  }, [ampliado]);
   const [piezas, setPiezas] = useState<Pieza[]>([]);
   const [lineas, setLineas] = useState<Linea[]>([]);
 
@@ -155,7 +168,7 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
     const mecanica = CATS_MECANICA.has(categoriaDe(sub.id));
     const secMO: Seccion = mecanica ? 'MECANICA' : 'PLANCHADO';
     const horas = (tipo: InterventionType) => horasPara(baremo, sub.id, tipo, pz.nivel);
-    const panos = panosPara(sub.id, pz.nivel === 'PERDIDA' ? 'FUERTE' : pz.nivel);
+    const panos = pz.panos ?? panosPara(sub.id, pz.nivel === 'PERDIDA' ? 'FUERTE' : pz.nivel);
     const repuestoPrevio = previas.find(l => l.origen === base.origen && l.seccion === 'REPUESTO');
     const out: Linea[] = [];
     const mo = (descripcion: string, h: number): Linea => ({ key: nuevaKey(), ...base, seccion: secMO, descripcion, horasHombre: h, costo_unitario: tarifaHora });
@@ -188,7 +201,7 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
       setLineas(prev => prev.filter(l => l.origen !== origen));
       return;
     }
-    const pz: Pieza = { zonaId, subcomponenteId, tipoIntervencion: nivel === 'PERDIDA' ? 'REEMPLAZO' : tipo, nivel: existe?.nivel ?? nivel };
+    const pz: Pieza = { zonaId, subcomponenteId, tipoIntervencion: nivel === 'PERDIDA' ? 'REEMPLAZO' : tipo, nivel: existe?.nivel ?? nivel, panos: existe?.panos };
     setPiezas(prev => existe ? prev.map(p => p === existe ? pz : p) : [...prev, pz]);
     setLineas(prev => [...prev.filter(l => l.origen !== origen), ...generarLineas(pz, prev)]);
   };
@@ -199,6 +212,51 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
     const nueva: Pieza = { ...pz, nivel, tipoIntervencion: nivel === 'PERDIDA' ? 'REEMPLAZO' : pz.tipoIntervencion };
     setPiezas(prev => prev.map(p => p === pz ? nueva : p));
     setLineas(prev => [...prev.filter(l => l.origen !== origen), ...generarLineas(nueva, prev)]);
+  };
+
+  // Paños elegidos a mano para una pieza (menos o más que el paño entero)
+  const cambiarPanosPieza = (origen: string, panos: number) => {
+    const pz = piezas.find(p => `${p.zonaId}|${p.subcomponenteId}` === origen);
+    if (!pz) return;
+    const nueva: Pieza = { ...pz, panos };
+    setPiezas(prev => prev.map(p => p === pz ? nueva : p));
+    setLineas(prev => {
+      const pint = prev.find(l => l.origen === origen && l.seccion === 'PINTURA');
+      if (pint && panos > 0) return prev.map(l => l === pint ? { ...l, panos } : l);
+      return [...prev.filter(l => l.origen !== origen), ...generarLineas(nueva, prev)];
+    });
+  };
+  const panosDe = (origen: string) => {
+    const l = lineas.find(x => x.origen === origen && x.seccion === 'PINTURA');
+    return l ? n(l.panos) : 0;
+  };
+  const SelectorPanos = ({ origen, compacto = false }: { origen: string; compacto?: boolean }) => {
+    const actual = panosDe(origen);
+    if (compacto) return (
+      <select className="bg-transparent text-xs font-semibold text-pink-700 min-h-[34px]" value={String(actual)} title="Paños de pintura"
+        onChange={e => cambiarPanosPieza(origen, Number(e.target.value))}>
+        <option value="0">Sin pintura</option>
+        {OPCIONES_PANOS.map(o => <option key={o} value={o}>{fmtPanos(o)} paño{o === 1 ? '' : 's'}</option>)}
+      </select>
+    );
+    return (
+      <div className="mt-2">
+        <p className="text-[9px] text-slate-500 font-bold uppercase tracking-wider mb-1.5">Paños de pintura (menos de un paño si es parcial):</p>
+        <div className="flex flex-wrap gap-1 items-center">
+          {PANOS_RAPIDOS.map(o => (
+            <button key={o} type="button" onClick={() => cambiarPanosPieza(origen, o)}
+              className={clsx('min-w-[38px] min-h-[30px] px-2 rounded border text-[11px] font-bold', actual === o ? 'bg-pink-500 border-pink-500 text-white' : 'bg-pink-500/5 border-pink-500/20 text-pink-700')}>
+              {fmtPanos(o)}
+            </button>
+          ))}
+          <select className="min-h-[30px] rounded border border-surface-700 text-[11px] px-1" value={PANOS_RAPIDOS.includes(actual) ? '' : String(actual)}
+            onChange={e => e.target.value && cambiarPanosPieza(origen, Number(e.target.value))} aria-label="Otros paños">
+            <option value="">Otro…</option>
+            {OPCIONES_PANOS.map(o => <option key={o} value={o}>{o.toFixed(2)}</option>)}
+          </select>
+        </div>
+      </div>
+    );
   };
 
   const editarLinea = (key: string, cambios: Partial<Linea>) => setLineas(prev => prev.map(l => l.key === key ? { ...l, ...cambios } : l));
@@ -356,7 +414,7 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
         </div>
         <div className="mt-3">
           <span className="label">Tipo de vehículo *</span>
-          <div className="grid grid-cols-3 rounded-lg border border-surface-700 overflow-hidden max-w-md">
+          <div className="grid grid-cols-3 sm:grid-cols-5 rounded-lg border border-surface-700 overflow-hidden max-w-2xl">
             {TIPOS_VEHICULO.map(t => (
               <button key={t.id} type="button" onClick={() => { setTipoVehiculo(t.id); setActiveZone(null); }}
                 className={clsx('min-h-[44px] text-xs sm:text-sm font-semibold', tipoVehiculo === t.id ? 'bg-brand-500 text-white' : 'bg-white text-slate-600')}>
@@ -387,12 +445,25 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
         <h3 className="font-semibold text-slate-800 mb-3 text-sm uppercase tracking-wider flex items-center gap-2">
           2 · Daños (cada pieza genera sus líneas)
           {piezas.length > 0 && <span className="ml-auto badge bg-brand-500/20 text-brand-700 border border-brand-500/30">{piezas.length} pieza(s)</span>}
+          <button type="button" onClick={() => setAmpliado(true)} className={clsx('btn-secondary text-xs gap-1 normal-case tracking-normal', piezas.length === 0 && 'ml-auto')}>
+            <Maximize2 size={14} /> Ampliar
+          </button>
         </h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <div className={ampliado
+          ? 'fixed inset-0 z-50 bg-surface-950 overflow-auto p-3 sm:p-5 grid grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)] gap-5 content-start'
+          : 'grid grid-cols-1 md:grid-cols-2 gap-5'}>
+          {ampliado && (
+            <div className="lg:col-span-2 flex items-center gap-3 sticky top-0 z-10 bg-surface-950/95 py-2">
+              <p className="font-semibold text-sm text-slate-800 flex-1">Daños · {TIPOS_VEHICULO.find(t => t.id === tipoVehiculo)?.label}{piezas.length > 0 && ` · ${piezas.length} pieza(s)`}</p>
+              <button type="button" onClick={() => setAmpliado(false)} className="btn-primary text-xs gap-1"><Minimize2 size={14} /> Cerrar</button>
+            </div>
+          )}
           <div className="flex flex-col gap-4">
+            <div className={ampliado ? '[&_svg]:!max-w-none [&_svg]:!w-full [&_svg]:!max-h-[68vh]' : undefined}>
             {tipoVehiculo === 'LIVIANO'
               ? <VehicleDiagram selectedZones={selectedZoneIds} onZoneClick={z => setActiveZone(p => p === z ? null : z)} activeZone={activeZone ?? undefined} selectedSubcomponents={selected} />
               : <HeavyVehicleDiagram key={tipoVehiculo} tipo={tipoVehiculo} selectedZones={selectedZoneIds} onZoneClick={z => setActiveZone(p => p === z ? null : z)} activeZone={activeZone} selectedSubcomponents={selected} />}
+            </div>
             {gruposLista.map(grupo => (
               <div key={grupo}>
                 <p className="label flex items-center gap-1.5"><Layers size={12} /> {tipoVehiculo === 'LIVIANO' ? 'Otras zonas' : grupo}</p>
@@ -411,7 +482,11 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
               </div>
             ))}
           </div>
-          <ZonePanel zoneId={activeZone} selectedSubcomponents={selected} onToggleSubcomponent={togglePieza} onClose={() => setActiveZone(null)} />
+          <ZonePanel zoneId={activeZone} selectedSubcomponents={selected} onToggleSubcomponent={togglePieza} onClose={() => setActiveZone(null)}
+            renderExtra={(zonaId, subId) => {
+              const pz = piezas.find(p => p.zonaId === zonaId && p.subcomponenteId === subId);
+              return pz && CON_PINTURA.has(pz.tipoIntervencion) ? SelectorPanos({ origen: `${zonaId}|${subId}` }) : null;
+            }} />
         </div>
         {piezas.length > 0 && (
           <div className="mt-4 flex flex-wrap gap-2">
@@ -424,6 +499,7 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
                   <select className="bg-transparent text-xs font-semibold text-brand-700 min-h-[34px]" value={p.nivel} onChange={e => cambiarNivelPieza(origen, e.target.value as NivelDanio)}>
                     <option value="LEVE">Leve</option><option value="MODERADO">Moderado</option><option value="FUERTE">Fuerte</option><option value="PERDIDA">Pérdida</option>
                   </select>
+                  {CON_PINTURA.has(p.tipoIntervencion) && SelectorPanos({ origen, compacto: true })}
                   <button type="button" className="px-2 text-red-500 min-h-[34px]" onClick={() => togglePieza(p.zonaId, p.subcomponenteId, p.tipoIntervencion)} aria-label="Quitar pieza"><X size={14} /></button>
                 </span>
               );

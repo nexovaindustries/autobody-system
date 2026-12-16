@@ -16,8 +16,8 @@ const ladosF = (base: string, label: string, cat?: CategoriaPieza, panos?: numbe
   p(`${base}-der`, `${label} derecha`, cat, panos),
 ];
 
-type Pesado = VehicleZone & { vehiculo: 'TRACTO' | 'BUS' | 'CAMION'; grupo: string };
-const z = (vehiculo: 'TRACTO' | 'BUS' | 'CAMION', grupo: string, id: string, label: string, subcomponents: Subcomponent[]): Pesado =>
+type Pesado = VehicleZone & { vehiculo: 'TRACTO' | 'BUS' | 'CAMION' | 'VAN'; grupo: string };
+const z = (vehiculo: 'TRACTO' | 'BUS' | 'CAMION' | 'VAN', grupo: string, id: string, label: string, subcomponents: Subcomponent[]): Pesado =>
   ({ id, label, view: 'extra', vehiculo, grupo, subcomponents });
 
 // ─────────────────────────────── TRACTO ───────────────────────────────
@@ -507,4 +507,103 @@ const CAMION: Pesado[] = [
   ]),
 ];
 
-export const ZONAS_PESADOS: Pesado[] = [...TRACTO, ...BUS, ...CAMION];
+// ───────────────────── VAN / MINIVAN (tipo Hiace, H1, Sprinter) ─────────────────────
+const VAN: Pesado[] = [
+  z('VAN', 'Frente', 'vn-frente', 'Capó y frente', [
+    p('vn-capo', 'Capó', 'capo_maletero', 1.5),
+    p('vn-parrilla', 'Parrilla / rejilla', 'pieza_pequena'),
+    p('vn-panel-frontal', 'Panel / máscara frontal', 'pieza_pequena', 1),
+    p('vn-emblema', 'Emblema', 'pieza_pequena'),
+    p('vn-soporte-radiador', 'Soporte de radiador', 'estructura'),
+  ]),
+  z('VAN', 'Frente', 'vn-parachoque-del', 'Parachoque delantero', [
+    p('vn-bumper-del', 'Parachoque delantero', 'parachoques', 2),
+    p('vn-refuerzo-bumper-del', 'Alma / refuerzo del parachoque', 'refuerzo'),
+    ...lados('vn-neblinero', 'Neblinero', 'optica'),
+    p('vn-bumper-del-soportes', 'Soportes y grapas', 'tornilleria'),
+  ]),
+  z('VAN', 'Frente', 'vn-luces-del', 'Faros delanteros', [
+    ...lados('vn-faro', 'Faro delantero', 'optica'),
+    ...ladosF('vn-direccional', 'Direccional', 'optica'),
+  ]),
+  z('VAN', 'Costados', 'vn-guardafangos', 'Guardafangos delanteros', [
+    ...lados('vn-guardafango', 'Guardafango delantero', 'aleta_delantera', 1),
+    ...lados('vn-guardafango-forro', 'Forro / pasaruedas delantero', 'pieza_pequena'),
+  ]),
+  z('VAN', 'Costados', 'vn-puertas-del', 'Puertas delanteras', [
+    ...ladosF('vn-puerta-del', 'Puerta delantera', 'puerta', 1),
+    ...ladosF('vn-puerta-del-luna', 'Luna de puerta delantera', 'vidrio'),
+    p('vn-puerta-del-mecanismos', 'Elevalunas, chapas y manijas', 'mecanismo'),
+    p('vn-puerta-del-tapiz', 'Tapizado de puertas', 'interior'),
+  ]),
+  z('VAN', 'Costados', 'vn-corrediza', 'Puertas corredizas', [
+    p('vn-corrediza-der', 'Puerta corrediza derecha', 'puerta', 1.5),
+    p('vn-corrediza-izq', 'Puerta corrediza izquierda (si tiene)', 'puerta', 1.5),
+    p('vn-corrediza-rieles', 'Rieles y carros de la corrediza', 'mecanismo'),
+    p('vn-corrediza-chapa', 'Chapas y manijas de la corrediza', 'mecanismo'),
+    p('vn-corrediza-luna', 'Luna de la corrediza', 'vidrio'),
+  ]),
+  z('VAN', 'Costados', 'vn-costados', 'Costados (paneles laterales)', [
+    ...lados('vn-panel-central', 'Panel lateral central', 'aleta_trasera', 1.5),
+    ...lados('vn-panel-trasero', 'Costado trasero (aleta)', 'aleta_trasera', 2),
+    ...lados('vn-luna-lateral', 'Luna lateral fija', 'vidrio'),
+    ...lados('vn-moldura-lateral', 'Moldura lateral', 'pieza_pequena'),
+  ]),
+  z('VAN', 'Costados', 'vn-estructura', 'Estructura (parantes y zócalos)', [
+    ...lados('vn-parante-a', 'Parante A', 'estructura', 0.5),
+    ...lados('vn-parante-b', 'Parante B', 'estructura', 0.5),
+    ...lados('vn-zocalo', 'Zócalo', 'estructura', 1),
+    p('vn-piso', 'Piso', 'estructura'),
+    p('vn-medicion', 'Medición / tiro en banco', 'estructura'),
+  ]),
+  z('VAN', 'Superior', 'vn-techo', 'Techo', [
+    p('vn-techo-panel', 'Techo', 'techo', 3),
+    p('vn-techo-refuerzos', 'Arcos / refuerzos del techo', 'estructura'),
+    p('vn-portaequipaje', 'Portaequipaje / rieles', 'pieza_pequena'),
+  ]),
+  z('VAN', 'Superior', 'vn-vidrios', 'Parabrisas y lunas', [
+    p('vn-parabrisas', 'Parabrisas', 'vidrio'),
+    p('vn-plumillas', 'Plumillas y brazos', 'tornilleria'),
+  ]),
+  z('VAN', 'Superior', 'vn-espejos', 'Espejos', [
+    ...lados('vn-espejo', 'Espejo retrovisor', 'pieza_pequena'),
+  ]),
+  z('VAN', 'Posterior', 'vn-porton', 'Portón / puertas traseras', [
+    p('vn-porton-panel', 'Portón trasero (o puertas traseras)', 'capo_maletero', 1.5),
+    p('vn-porton-luna', 'Luna del portón', 'vidrio'),
+    p('vn-porton-amortiguadores', 'Amortiguadores / bisagras', 'mecanismo'),
+    p('vn-panel-posterior', 'Panel posterior (faldón)', 'estructura', 1),
+  ]),
+  z('VAN', 'Posterior', 'vn-parachoque-tra', 'Parachoque trasero', [
+    p('vn-bumper-tra', 'Parachoque trasero', 'parachoques', 2),
+    p('vn-refuerzo-bumper-tra', 'Alma / refuerzo del parachoque', 'refuerzo'),
+    p('vn-estribo-tra', 'Estribo trasero', 'pieza_pequena'),
+  ]),
+  z('VAN', 'Posterior', 'vn-luces-tra', 'Faros posteriores', [
+    ...lados('vn-faro-tra', 'Faro posterior', 'optica'),
+    p('vn-tercer-stop', 'Tercer stop', 'optica'),
+  ]),
+  z('VAN', 'Mecánica', 'vn-electrico', 'Sistema eléctrico', [
+    p('vn-arnes', 'Arnés / cableado', 'electrico'),
+    p('vn-modulos', 'Módulos y sensores', 'electrico'),
+    p('vn-escaneo', 'Escaneo y borrado de códigos', 'electrico'),
+  ]),
+  z('VAN', 'Mecánica', 'vn-enfriamiento', 'Enfriamiento y A/C', [
+    p('vn-radiador', 'Radiador', 'enfriamiento'),
+    p('vn-condensador', 'Condensador de A/C', 'enfriamiento'),
+    p('vn-carga-ac', 'Vacío y carga de gas A/C', 'enfriamiento'),
+  ]),
+  z('VAN', 'Mecánica', 'vn-ruedas', 'Ruedas y suspensión', [
+    p('vn-aros', 'Aros', 'suspension'),
+    p('vn-suspension', 'Suspensión delantera / trasera', 'suspension'),
+    p('vn-alineamiento', 'Alineamiento', 'suspension'),
+  ]),
+  z('VAN', 'Interior', 'vn-interior', 'Interior', [
+    p('vn-tablero', 'Tablero', 'interior'),
+    p('vn-asientos', 'Asientos', 'interior'),
+    p('vn-airbags', 'Airbags y cinturones', 'seguridad_pasiva'),
+    p('vn-tapiz', 'Tapiz de techo y paneles', 'interior'),
+  ]),
+];
+
+export const ZONAS_PESADOS: Pesado[] = [...TRACTO, ...BUS, ...CAMION, ...VAN];

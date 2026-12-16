@@ -7,7 +7,7 @@ import { ZONE_BY_ID } from './vehicleZonesConfig';
  * cada forma es una zona que se toca para ver sus piezas.
  */
 
-type Tipo = 'TRACTO' | 'BUS' | 'CAMION';
+type Tipo = 'TRACTO' | 'BUS' | 'CAMION' | 'VAN';
 
 interface Props {
   tipo: Tipo;
@@ -58,12 +58,15 @@ const Rueda = ({ cx, cy, r, z }: { cx: number; cy: number; r: number; z: DibujoP
 );
 
 // ─────────────────────────────── TRACTO ───────────────────────────────
-const TractoLateral: React.FC<DibujoProps> = ({ z, etiqueta }) => {
+const TractoLateral: React.FC<DibujoProps & { lado?: 'izq' | 'der' }> = ({ z, etiqueta, lado = 'izq' }) => {
+  const espejo = lado === 'der';
+  const fx = (x: number) => (espejo ? 640 - x : x);
   const rueda = (cx: number) => <Rueda key={cx} cx={cx} cy={236} r={27} z={(id, v) => z(id === '__rueda' ? 'tr-ruedas' : id, v)} />;
   return (
     <svg viewBox="0 0 640 290" className="w-full max-w-[560px]">
       <Defs />
       <Suelo x1={30} x2={610} y={262} />
+      <g transform={espejo ? 'translate(640 0) scale(-1 1)' : undefined}>
       {/* Chasis y quinta rueda */}
       <path d="M 62 204 L 598 204 L 598 218 L 62 218 Z" {...z('tr-chasis', 'oscuro')} />
       <path d="M 452 190 L 532 190 L 536 204 L 448 204 Z" {...z('tr-chasis', 'oscuro')} />
@@ -100,12 +103,13 @@ const TractoLateral: React.FC<DibujoProps> = ({ z, etiqueta }) => {
       <path d="M 590 196 L 604 196 L 604 210 L 590 210 Z" {...z('tr-posterior', 'stop')} />
       {/* Ruedas */}
       {rueda(111)}{rueda(442)}{rueda(506)}
-      {etiqueta('tr-capo', 112, 172, 'CAPÓ')}
-      {etiqueta('tr-cabina', 240, 76, 'CABINA')}
-      {etiqueta('tr-puertas', 247, 176, 'PUERTA')}
-      {etiqueta('tr-dormitorio', 336, 120, 'DORMIT.')}
-      {etiqueta('tr-tanques', 248, 226, 'TANQUE')}
-      {etiqueta('tr-chasis', 490, 186, 'CHASIS')}
+      </g>
+      {etiqueta('tr-capo', fx(112), 172, 'CAPÓ')}
+      {etiqueta('tr-cabina', fx(240), 76, 'CABINA')}
+      {etiqueta('tr-puertas', fx(247), 176, 'PUERTA')}
+      {etiqueta('tr-dormitorio', fx(336), 120, 'DORMIT.')}
+      {etiqueta('tr-tanques', fx(248), 226, 'TANQUE')}
+      {etiqueta('tr-chasis', fx(490), 186, 'CHASIS')}
     </svg>
   );
 };
@@ -280,12 +284,15 @@ const BusPosterior: React.FC<DibujoProps> = ({ z, etiqueta }) => (
 );
 
 // ───────────────────── CAMIÓN de cabina chata (tipo HD78) ─────────────────────
-const CamionLateral: React.FC<DibujoProps> = ({ z, etiqueta }) => {
+const CamionLateral: React.FC<DibujoProps & { lado?: 'izq' | 'der' }> = ({ z, etiqueta, lado = 'izq' }) => {
+  const espejo = lado === 'der';
+  const fx = (x: number) => (espejo ? 640 - x : x);
   const ruedaZ: DibujoProps['z'] = (id, v) => z(id === '__rueda' ? 'cm-ruedas' : id, v);
   return (
     <svg viewBox="0 0 640 290" className="w-full max-w-[560px]">
       <Defs />
       <Suelo x1={20} x2={620} y={262} />
+      <g transform={espejo ? 'translate(640 0) scale(-1 1)' : undefined}>
       {/* Furgón / carrocería */}
       <path d="M 184 40 L 612 40 L 612 206 L 184 206 Z" {...z('cm-carroceria')} />
       {[254, 324, 394, 464, 534].map(x => <path key={x} d={`M ${x} 46 L ${x} 200`} stroke="#cbd5e1" strokeWidth="2" style={NP} />)}
@@ -318,11 +325,12 @@ const CamionLateral: React.FC<DibujoProps> = ({ z, etiqueta }) => {
       {/* Ruedas */}
       <Rueda cx={99} cy={238} r={26} z={ruedaZ} />
       <Rueda cx={474} cy={238} r={26} z={ruedaZ} />
-      {etiqueta('cm-carroceria', 398, 126, 'FURGÓN / CARROCERÍA')}
-      {etiqueta('cm-cabina', 110, 82, 'CABINA')}
-      {etiqueta('cm-puertas', 106, 176, 'PUERTA')}
-      {etiqueta('cm-tanques', 246, 236, 'TANQUE')}
-      {etiqueta('cm-chasis', 360, 232, 'CHASIS')}
+      </g>
+      {etiqueta('cm-carroceria', fx(398), 126, 'FURGÓN / CARROCERÍA')}
+      {etiqueta('cm-cabina', fx(110), 82, 'CABINA')}
+      {etiqueta('cm-puertas', fx(106), 176, 'PUERTA')}
+      {etiqueta('cm-tanques', fx(246), 236, 'TANQUE')}
+      {etiqueta('cm-chasis', fx(360), 232, 'CHASIS')}
     </svg>
   );
 };
@@ -387,9 +395,118 @@ const CamionPosterior: React.FC<DibujoProps> = ({ z, etiqueta }) => (
   </svg>
 );
 
+// ───────────────────── VAN / MINIVAN ─────────────────────
+const VanLateral: React.FC<DibujoProps & { lado: 'izq' | 'der' }> = ({ z, etiqueta, lado }) => {
+  const espejo = lado === 'der';
+  const fx = (x: number) => (espejo ? 640 - x : x);
+  const ruedaZ: DibujoProps['z'] = (id, v) => z(id === '__rueda' ? 'vn-ruedas' : id, v);
+  // Del lado derecho va la puerta corrediza; del izquierdo, el panel central fijo
+  const centro = espejo ? 'vn-corrediza' : 'vn-costados';
+  return (
+    <svg viewBox="0 0 640 280" className="w-full max-w-[560px]">
+      <Defs />
+      <Suelo x1={20} x2={620} y={256} />
+      <g transform={espejo ? 'translate(640 0) scale(-1 1)' : undefined}>
+        {/* Techo */}
+        <path d="M 166 56 Q 172 42 192 42 L 588 42 Q 606 42 608 56 L 608 64 L 160 64 Z" {...z('vn-techo')} />
+        {/* Parabrisas de canto */}
+        <path d="M 118 128 L 162 62 L 176 62 L 134 130 Z" {...z('vn-vidrios', 'vidrio')} />
+        {/* Capó corto */}
+        <path d="M 34 152 Q 38 134 70 130 L 118 126 L 124 138 L 42 160 Z" {...z('vn-frente')} />
+        {/* Guardafango delantero */}
+        <path d="M 40 162 L 126 140 L 136 212 L 124 212 A 36 36 0 0 0 56 212 L 40 212 Z" {...z('vn-guardafangos')} />
+        {/* Puerta delantera */}
+        <path d="M 136 132 L 178 64 L 252 64 L 252 212 L 138 212 Z" {...z('vn-puertas-del')} />
+        <path d="M 150 128 L 184 74 L 244 74 L 244 128 Z" fill="#bfe3f8" stroke="#7fc4ec" style={NP} />
+        <rect x="226" y="142" width="14" height="4" rx="2" fill="#94a3b8" style={NP} />
+        {/* Centro: corrediza (der) o panel fijo (izq) */}
+        <path d="M 252 64 L 404 64 L 404 212 L 252 212 Z" {...z(centro)} />
+        <path d="M 262 74 L 394 74 L 394 128 L 262 128 Z" fill="#bfe3f8" stroke="#7fc4ec" style={NP} />
+        {espejo && <path d="M 258 168 L 398 168" stroke="#94a3b8" strokeWidth="2" strokeDasharray="5 4" style={NP} />}
+        {/* Costado trasero */}
+        <path d="M 404 64 L 606 64 L 608 200 L 558 200 A 38 38 0 0 0 482 200 L 404 212 Z" {...z('vn-costados')} />
+        <path d="M 414 74 L 590 74 L 590 128 L 414 128 Z" fill="#bfe3f8" stroke="#7fc4ec" style={NP} />
+        {/* Zócalo */}
+        <path d="M 136 212 L 482 206 L 482 218 L 136 222 Z" {...z('vn-estructura', 'oscuro')} />
+        {/* Ópticas y parachoques */}
+        <path d="M 40 164 L 64 158 L 66 176 L 42 180 Z" {...z('vn-luces-del', 'luz')} />
+        <path d="M 604 96 L 618 98 L 618 138 L 606 138 Z" {...z('vn-luces-tra', 'stop')} />
+        <path d="M 20 188 L 50 186 L 52 224 L 26 224 Q 18 222 18 210 Z" {...z('vn-parachoque-del')} />
+        <path d="M 604 186 L 622 188 Q 628 206 620 222 L 604 224 Z" {...z('vn-parachoque-tra')} />
+        {/* Espejo */}
+        <path d="M 118 108 L 132 104 L 136 122 L 122 126 Z" {...z('vn-espejos')} />
+        {/* Ruedas */}
+        <Rueda cx={90} cy={226} r={26} z={ruedaZ} />
+        <Rueda cx={520} cy={226} r={26} z={ruedaZ} />
+      </g>
+      {etiqueta('vn-techo', fx(388), 36, 'TECHO')}
+      {etiqueta('vn-puertas-del', fx(196), 176, 'PUERTA')}
+      {etiqueta(centro, fx(328), 152, espejo ? 'CORREDIZA' : 'PANEL')}
+      {etiqueta('vn-costados', fx(500), 152, 'COSTADO')}
+      {etiqueta('vn-frente', fx(80), 124, 'CAPÓ')}
+      {etiqueta('vn-guardafangos', fx(82), 188, 'GUARDAF.')}
+    </svg>
+  );
+};
+
+const VanFrontal: React.FC<DibujoProps> = ({ z, etiqueta }) => (
+  <svg viewBox="0 0 400 320" className="w-full max-w-[340px]">
+    <Defs />
+    <Suelo x1={70} x2={330} y={298} />
+    <path d="M 100 24 L 300 24 Q 310 24 310 34 L 310 40 L 90 40 L 90 34 Q 90 24 100 24 Z" {...z('vn-techo')} />
+    <path d="M 92 42 L 308 42 L 304 132 L 96 132 Z" {...z('vn-vidrios', 'vidrio')} />
+    <path d="M 66 72 L 84 72 L 84 112 L 66 112 Z" {...z('vn-espejos')} />
+    <path d="M 316 72 L 334 72 L 334 112 L 316 112 Z" {...z('vn-espejos')} />
+    <path d="M 90 50 L 84 76 M 310 50 L 316 76" stroke="#64748b" strokeWidth="3" style={NP} />
+    <path d="M 94 136 L 306 136 L 312 202 L 88 202 Z" {...z('vn-frente')} />
+    {[160, 170, 180].map(y => <path key={y} d={`M 150 ${y} L 250 ${y}`} stroke="#94a3b8" strokeWidth="2" style={NP} />)}
+    <path d="M 94 158 L 140 158 L 140 182 L 94 182 Z" {...z('vn-luces-del', 'luz')} />
+    <path d="M 260 158 L 306 158 L 306 182 L 260 182 Z" {...z('vn-luces-del', 'luz')} />
+    <path d="M 74 146 L 90 138 L 90 202 L 74 202 Z" {...z('vn-guardafangos')} />
+    <path d="M 310 138 L 326 146 L 326 202 L 310 202 Z" {...z('vn-guardafangos')} />
+    <path d="M 78 202 L 322 202 L 318 240 L 82 240 Z" {...z('vn-parachoque-del')} />
+    <path d="M 92 244 L 126 244 L 126 296 L 92 296 Z" {...z('vn-ruedas', 'oscuro')} />
+    <path d="M 274 244 L 308 244 L 308 296 L 274 296 Z" {...z('vn-ruedas', 'oscuro')} />
+    {etiqueta('vn-vidrios', 200, 92, 'PARABRISAS')}
+    {etiqueta('vn-frente', 200, 196, 'CAPÓ / FRENTE')}
+    {etiqueta('vn-parachoque-del', 200, 228, 'PARACHOQUE')}
+  </svg>
+);
+
+const VanPosterior: React.FC<DibujoProps> = ({ z, etiqueta }) => (
+  <svg viewBox="0 0 400 320" className="w-full max-w-[340px]">
+    <Defs />
+    <Suelo x1={70} x2={330} y={298} />
+    <path d="M 100 20 L 300 20 Q 310 20 310 30 L 310 36 L 90 36 L 90 30 Q 90 20 100 20 Z" {...z('vn-techo')} />
+    <path d="M 90 38 L 310 38 L 316 236 L 84 236 Z" {...z('vn-porton')} />
+    <path d="M 108 50 L 292 50 L 292 134 L 108 134 Z" fill="#bfe3f8" stroke="#7fc4ec" style={NP} />
+    <rect x="188" y="150" width="24" height="6" rx="3" fill="#94a3b8" style={NP} />
+    <path d="M 160 176 L 240 176 L 240 196 L 160 196 Z" fill="none" stroke="#94a3b8" strokeDasharray="4 3" style={NP} />
+    <path d="M 82 110 L 98 110 L 98 196 L 84 196 Z" {...z('vn-luces-tra', 'stop')} />
+    <path d="M 302 110 L 318 110 L 316 196 L 302 196 Z" {...z('vn-luces-tra', 'stop')} />
+    <path d="M 78 236 L 322 236 L 318 268 L 82 268 Z" {...z('vn-parachoque-tra')} />
+    <path d="M 92 270 L 126 270 L 126 300 L 92 300 Z" {...z('vn-ruedas', 'oscuro')} />
+    <path d="M 274 270 L 308 270 L 308 300 L 274 300 Z" {...z('vn-ruedas', 'oscuro')} />
+    {etiqueta('vn-porton', 200, 216, 'PORTÓN TRASERO')}
+    {etiqueta('vn-parachoque-tra', 200, 256, 'PARACHOQUE')}
+  </svg>
+);
+
 const VISTAS: Record<Tipo, Vista[]> = {
+  VAN: [
+    { id: 'izq', label: 'Lateral izq.', Svg: (p) => <VanLateral {...p} lado="izq" />,
+      zonas: ['vn-techo', 'vn-vidrios', 'vn-frente', 'vn-guardafangos', 'vn-puertas-del', 'vn-costados', 'vn-estructura', 'vn-luces-del', 'vn-luces-tra', 'vn-parachoque-del', 'vn-parachoque-tra', 'vn-espejos', 'vn-ruedas'] },
+    { id: 'der', label: 'Lateral der.', Svg: (p) => <VanLateral {...p} lado="der" />,
+      zonas: ['vn-techo', 'vn-vidrios', 'vn-frente', 'vn-guardafangos', 'vn-puertas-del', 'vn-corrediza', 'vn-costados', 'vn-estructura', 'vn-luces-del', 'vn-luces-tra', 'vn-parachoque-del', 'vn-parachoque-tra', 'vn-espejos', 'vn-ruedas'] },
+    { id: 'frontal', label: 'Frontal', Svg: VanFrontal,
+      zonas: ['vn-techo', 'vn-vidrios', 'vn-espejos', 'vn-frente', 'vn-luces-del', 'vn-guardafangos', 'vn-parachoque-del', 'vn-ruedas'] },
+    { id: 'posterior', label: 'Posterior', Svg: VanPosterior,
+      zonas: ['vn-techo', 'vn-porton', 'vn-luces-tra', 'vn-parachoque-tra', 'vn-ruedas'] },
+  ],
   CAMION: [
-    { id: 'lateral', label: 'Lateral', Svg: CamionLateral,
+    { id: 'izq', label: 'Lateral izq.', Svg: (p) => <CamionLateral {...p} lado="izq" />,
+      zonas: ['cm-carroceria', 'cm-chasis', 'cm-cabina', 'cm-frente', 'cm-vidrios', 'cm-puertas', 'cm-espejos', 'cm-luces-del', 'cm-parachoque', 'cm-guardafangos', 'cm-tanques', 'cm-posterior', 'cm-ruedas'] },
+    { id: 'der', label: 'Lateral der.', Svg: (p) => <CamionLateral {...p} lado="der" />,
       zonas: ['cm-carroceria', 'cm-chasis', 'cm-cabina', 'cm-frente', 'cm-vidrios', 'cm-puertas', 'cm-espejos', 'cm-luces-del', 'cm-parachoque', 'cm-guardafangos', 'cm-tanques', 'cm-posterior', 'cm-ruedas'] },
     { id: 'frontal', label: 'Frontal', Svg: CamionFrontal,
       zonas: ['cm-cabina', 'cm-vidrios', 'cm-frente', 'cm-luces-del', 'cm-espejos', 'cm-guardafangos', 'cm-parachoque', 'cm-ruedas'] },
@@ -397,7 +514,9 @@ const VISTAS: Record<Tipo, Vista[]> = {
       zonas: ['cm-carroceria', 'cm-chasis', 'cm-posterior', 'cm-guardafangos', 'cm-ruedas'] },
   ],
   TRACTO: [
-    { id: 'lateral', label: 'Lateral', Svg: TractoLateral,
+    { id: 'izq', label: 'Lateral izq.', Svg: (p) => <TractoLateral {...p} lado="izq" />,
+      zonas: ['tr-capo', 'tr-parachoque', 'tr-luces-del', 'tr-cabina', 'tr-puertas', 'tr-espejos', 'tr-vidrios', 'tr-dormitorio', 'tr-guardafangos', 'tr-tanques', 'tr-chasis', 'tr-ruedas', 'tr-posterior'] },
+    { id: 'der', label: 'Lateral der.', Svg: (p) => <TractoLateral {...p} lado="der" />,
       zonas: ['tr-capo', 'tr-parachoque', 'tr-luces-del', 'tr-cabina', 'tr-puertas', 'tr-espejos', 'tr-vidrios', 'tr-dormitorio', 'tr-guardafangos', 'tr-tanques', 'tr-chasis', 'tr-ruedas', 'tr-posterior'] },
     { id: 'frontal', label: 'Frontal', Svg: TractoFrontal,
       zonas: ['tr-cabina', 'tr-vidrios', 'tr-espejos', 'tr-capo', 'tr-guardafangos', 'tr-luces-del', 'tr-parachoque', 'tr-ruedas'] },
@@ -405,9 +524,9 @@ const VISTAS: Record<Tipo, Vista[]> = {
       zonas: ['tr-cabina', 'tr-dormitorio', 'tr-tanques', 'tr-aire', 'tr-chasis', 'tr-posterior', 'tr-guardafangos', 'tr-ruedas'] },
   ],
   BUS: [
-    { id: 'izq', label: 'Izquierdo', Svg: (p) => <BusLado {...p} lado="izq" />,
+    { id: 'izq', label: 'Lateral izq.', Svg: (p) => <BusLado {...p} lado="izq" />,
       zonas: ['bus-techo', 'bus-lateral-izq', 'bus-frente', 'bus-vidrios-del', 'bus-posterior', 'bus-ruedas'] },
-    { id: 'der', label: 'Derecho', Svg: (p) => <BusLado {...p} lado="der" />,
+    { id: 'der', label: 'Lateral der.', Svg: (p) => <BusLado {...p} lado="der" />,
       zonas: ['bus-techo', 'bus-lateral-der', 'bus-frente', 'bus-vidrios-del', 'bus-posterior', 'bus-ruedas'] },
     { id: 'frontal', label: 'Frontal', Svg: BusFrontal,
       zonas: ['bus-techo', 'bus-frente', 'bus-vidrios-del', 'bus-ruedas'] },
@@ -502,7 +621,7 @@ export default function HeavyVehicleDiagram({ tipo, selectedZones, onZoneClick, 
       </div>
 
       <p className="text-[11px] text-slate-500 text-center">
-        Toca una parte del {tipo === 'BUS' ? 'bus' : tipo === 'CAMION' ? 'camión' : 'tracto'} para ver sus piezas. Eléctrico, aire, interior y mecánica están en la lista de abajo.
+        Toca una parte {tipo === 'VAN' ? 'de la van' : tipo === 'BUS' ? 'del bus' : tipo === 'CAMION' ? 'del camión' : 'del tracto'} para ver sus piezas. Eléctrico, aire, interior y mecánica están en la lista de abajo.
       </p>
     </div>
   );

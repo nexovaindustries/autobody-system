@@ -16,6 +16,8 @@ interface ZonePanelProps {
   selectedSubcomponents: SelectedSubcomponent[];
   onToggleSubcomponent: (zonaId: string, subcomponenteId: string, tipo: InterventionType, nivel?: NivelDanio) => void;
   onClose: () => void;
+  /** Contenido extra bajo una pieza marcada (p. ej. el selector de paños) */
+  renderExtra?: (zonaId: string, subcomponenteId: string) => React.ReactNode;
 }
 
 const INTERVENTION_OPTIONS = Object.entries(INTERVENTION_LABELS) as [InterventionType, string][];
@@ -73,7 +75,7 @@ const CHIP_CONFIGS: Record<InterventionType, { label: string; bg: string; border
   },
 };
 
-export default function ZonePanel({ zoneId, selectedSubcomponents, onToggleSubcomponent, onClose }: ZonePanelProps) {
+export default function ZonePanel({ zoneId, selectedSubcomponents, onToggleSubcomponent, onClose, renderExtra }: ZonePanelProps) {
   const [defaultTipo, setDefaultTipo] = React.useState<InterventionType>('PLANCHADO');
   const [defaultNivel, setDefaultNivel] = React.useState<NivelDanio>('MODERADO');
   const [filtro, setFiltro] = React.useState('');
@@ -261,6 +263,7 @@ export default function ZonePanel({ zoneId, selectedSubcomponents, onToggleSubco
                         );
                       })}
                     </div>
+                    {renderExtra?.(zone.id, sub.id)}
                   </div>
                 )}
               </div>

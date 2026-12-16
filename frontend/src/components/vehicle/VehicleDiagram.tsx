@@ -3,7 +3,7 @@ import clsx from 'clsx';
 import { VEHICLE_ZONES_CONFIG } from './vehicleZonesConfig';
 import { InterventionType } from '@autobody/shared';
 
-type View = 'top' | 'front' | 'rear';
+type View = 'top' | 'izq' | 'der' | 'front' | 'rear';
 
 interface SelectedSubcomponent {
   zonaId: string;
@@ -19,10 +19,18 @@ interface VehicleDiagramProps {
 }
 
 const VIEW_LABELS: Record<View, string> = {
-  top: 'Vista Superior',
-  front: 'Vista Frontal',
-  rear: 'Vista Trasera',
+  top: 'Superior',
+  izq: 'Lateral izq.',
+  der: 'Lateral der.',
+  front: 'Frontal',
+  rear: 'Trasera',
 };
+
+/** Zonas que se ven en cada lateral (las mismas piezas de la vista superior). */
+export const ZONAS_LATERAL = (l: 'izq' | 'der') => [
+  `aleta-del-${l}`, `puerta-del-${l}`, `puerta-tra-${l}`, `aleta-tra-${l}`, `faro-del-${l}`, `faro-tra-${l}`, `espejo-${l}`,
+  'techo', 'capo', 'maletero', 'bumper-del', 'bumper-tra', 'estructura-lateral',
+];
 
 export default function VehicleDiagram({
   selectedZones,
@@ -33,7 +41,7 @@ export default function VehicleDiagram({
   const [view, setView] = useState<View>('top');
 
   const getSelectedCountForView = (v: View) => {
-    const zonesForView = VEHICLE_ZONES_CONFIG.filter(z => z.view === v).map(z => z.id);
+    const zonesForView = v === 'izq' || v === 'der' ? ZONAS_LATERAL(v) : VEHICLE_ZONES_CONFIG.filter(z => z.view === v).map(z => z.id);
     return selectedSubcomponents.filter(s => zonesForView.includes(s.zonaId)).length;
   };
 
@@ -82,7 +90,7 @@ export default function VehicleDiagram({
               type="button"
               onClick={() => setView(v)}
               className={clsx(
-                'flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg text-xs font-semibold uppercase tracking-wider transition-all duration-200 min-h-[40px]',
+                'flex-1 flex items-center justify-center gap-1.5 py-2.5 px-1.5 sm:px-3 rounded-lg text-[10px] sm:text-xs font-semibold uppercase tracking-wider transition-all duration-200 min-h-[40px]',
                 isCurrent
                   ? 'bg-brand-500 text-white shadow-lg shadow-brand-500/15 border border-brand-500'
                   : 'text-slate-500 hover:text-slate-700 hover:bg-surface-800 border border-transparent'
@@ -113,6 +121,9 @@ export default function VehicleDiagram({
             getCount={getSubcomponentCountForZone} 
             activeZone={activeZone}
           />
+        )}
+        {(view === 'izq' || view === 'der') && (
+          <SideViewSVG lado={view} zoneProps={zoneProps} getCount={getSubcomponentCountForZone} activeZone={activeZone} />
         )}
         {view === 'front' && (
           <FrontViewSVG 
@@ -585,6 +596,80 @@ function RearViewSVG({ zoneProps, getCount, activeZone }: ViewSVGProps) {
       <SVGZoneBadge cx={96} cy={202} count={getCount('faro-tra-izq')} />
       <SVGZoneBadge cx={304} cy={202} count={getCount('faro-tra-der')} />
       <SVGZoneBadge cx={200} cy={256} count={getCount('bumper-tra')} />
+    </svg>
+  );
+}
+
+// ─── VISTA LATERAL (izquierda: frente a la izquierda; derecha: espejada) ───
+function SideViewSVG({ lado, zoneProps, getCount }: ViewSVGProps & { lado: 'izq' | 'der' }) {
+  const espejo = lado === 'der';
+  const fx = (x: number) => (espejo ? 640 - x : x);
+  const NP = { pointerEvents: 'none' as const };
+  const vidrio = { fill: 'url(#side-glass)', stroke: '#7fc4ec', strokeWidth: 1, style: NP };
+  const rotulo = (zona: string, x: number, y: number, texto: string) => (
+    <g key={zona + texto} style={NP}>
+      <text x={fx(x)} y={y} textAnchor="middle" fontSize="9" fontWeight="800" letterSpacing="0.05em" fill="#64748b">{texto}</text>
+      <SVGZoneBadge cx={fx(x) + texto.length * 3 + 10} cy={y - 3} count={getCount(zona)} />
+    </g>
+  );
+  return (
+    <svg viewBox="0 0 640 260" className="w-full max-w-[560px] drop-shadow-2xl" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round">
+      <defs>
+        <linearGradient id="side-glass" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#bfe3f8" stopOpacity="0.9" />
+          <stop offset="1" stopColor="#7fc4ec" stopOpacity="0.9" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="320" cy="236" rx="290" ry="8" fill="#0c486c" opacity="0.12" style={NP} />
+      <g transform={espejo ? 'translate(640 0) scale(-1 1)' : undefined}>
+        {/* Techo y parabrisas */}
+        <path d="M 262 64 Q 300 54 400 54 Q 446 56 478 74 L 462 80 Q 432 66 400 64 L 274 68 Z" {...zoneProps('techo')} />
+        <path d="M 200 114 L 262 66 L 274 68 L 216 116 Z" {...vidrio} />
+        {/* Capó */}
+        <path d="M 40 128 L 72 120 L 196 108 L 202 116 L 72 132 Z" {...zoneProps('capo')} />
+        {/* Aleta delantera (con paso de rueda) */}
+        <path d="M 58 132 L 202 116 L 204 196 L 178 196 A 42 42 0 0 0 94 196 L 58 194 Z" {...zoneProps(`aleta-del-${lado}`)} />
+        {/* Puerta delantera (incluye su luna) */}
+        <path d="M 204 116 L 222 114 L 276 70 L 334 68 L 334 204 L 204 204 Z" {...zoneProps(`puerta-del-${lado}`)} />
+        <path d="M 228 112 L 278 74 L 328 72 L 328 112 Z" {...vidrio} />
+        <rect x="306" y="128" width="16" height="4" rx="2" fill="#94a3b8" style={NP} />
+        {/* Puerta trasera */}
+        <path d="M 334 68 L 400 66 Q 434 70 458 94 L 468 120 L 456 204 L 334 204 Z" {...zoneProps(`puerta-tra-${lado}`)} />
+        <path d="M 340 72 L 400 70 Q 428 74 448 94 L 448 112 L 340 112 Z" {...vidrio} />
+        <rect x="430" y="128" width="16" height="4" rx="2" fill="#94a3b8" style={NP} />
+        {/* Aleta trasera (con paso de rueda) */}
+        <path d="M 458 94 L 478 74 Q 528 84 562 100 L 590 118 L 594 150 L 590 196 L 562 196 A 42 42 0 0 0 478 196 L 456 204 L 468 120 Z" {...zoneProps(`aleta-tra-${lado}`)} />
+        {/* Maletero */}
+        <path d="M 562 100 L 598 106 L 600 118 L 590 118 Z" {...zoneProps('maletero')} />
+        {/* Zócalo / estructura lateral */}
+        <path d="M 178 204 L 478 204 L 476 216 L 180 216 Z" {...zoneProps('estructura-lateral')} />
+        {/* Ópticas */}
+        <path d="M 34 132 L 70 126 L 68 146 L 32 150 Z" {...zoneProps(`faro-del-${lado}`)} className={clsx(zoneProps(`faro-del-${lado}`).className, '!fill-amber-100/90')} />
+        <path d="M 588 122 L 604 124 L 604 144 L 590 144 Z" {...zoneProps(`faro-tra-${lado}`)} className={clsx(zoneProps(`faro-tra-${lado}`).className, '!fill-red-300/90')} />
+        {/* Parachoques */}
+        <path d="M 30 152 Q 22 172 28 192 L 58 194 L 58 150 Z" {...zoneProps('bumper-del')} />
+        <path d="M 590 150 L 612 152 Q 618 172 610 192 L 590 196 Z" {...zoneProps('bumper-tra')} />
+        {/* Espejo */}
+        <path d="M 206 110 L 228 104 L 232 120 L 210 124 Z" {...zoneProps(`espejo-${lado}`)} />
+        {/* Ruedas (decorativas) */}
+        {[136, 520].map(cx => (
+          <g key={cx} style={NP}>
+            <circle cx={cx} cy={204} r={32} fill="#334155" stroke="#1e293b" />
+            <circle cx={cx} cy={204} r={17} fill="#e2e8f0" stroke="#94a3b8" />
+            <circle cx={cx} cy={204} r={5} fill="#94a3b8" />
+          </g>
+        ))}
+      </g>
+      {rotulo('capo', 128, 104, 'CAPÓ')}
+      {rotulo('techo', 368, 46, 'TECHO')}
+      {rotulo(`aleta-del-${lado}`, 134, 160, 'ALETA DEL.')}
+      {rotulo(`puerta-del-${lado}`, 270, 160, 'PUERTA DEL.')}
+      {rotulo(`puerta-tra-${lado}`, 398, 160, 'PUERTA TRAS.')}
+      {rotulo(`aleta-tra-${lado}`, 526, 150, 'ALETA TRAS.')}
+      {rotulo('estructura-lateral', 328, 232, 'ZÓCALO / ESTRUCTURA')}
+      <text x={fx(320)} y={18} textAnchor="middle" fontSize="10" fontWeight="800" fill="#03669f" style={NP}>
+        {lado === 'izq' ? 'LADO IZQUIERDO (PILOTO)' : 'LADO DERECHO (COPILOTO)'}
+      </text>
     </svg>
   );
 }
