@@ -9,6 +9,8 @@ interface SelectedSubcomponent {
   zonaId: string;
   subcomponenteId: string;
   tipoIntervencion: InterventionType;
+  /** Todos los trabajos marcados en la pieza (si hay varios) */
+  tipos?: InterventionType[];
 }
 
 interface ZonePanelProps {
@@ -16,6 +18,8 @@ interface ZonePanelProps {
   selectedSubcomponents: SelectedSubcomponent[];
   onToggleSubcomponent: (zonaId: string, subcomponenteId: string, tipo: InterventionType, nivel?: NivelDanio) => void;
   onClose: () => void;
+  /** Sumar o quitar un trabajo a una pieza marcada (si no se da, el trabajo reemplaza al anterior) */
+  onToggleTrabajo?: (zonaId: string, subcomponenteId: string, tipo: InterventionType) => void;
   /** Contenido extra bajo una pieza marcada (p. ej. el selector de paños) */
   renderExtra?: (zonaId: string, subcomponenteId: string) => React.ReactNode;
 }
@@ -75,7 +79,7 @@ const CHIP_CONFIGS: Record<InterventionType, { label: string; bg: string; border
   },
 };
 
-export default function ZonePanel({ zoneId, selectedSubcomponents, onToggleSubcomponent, onClose, renderExtra }: ZonePanelProps) {
+export default function ZonePanel({ zoneId, selectedSubcomponents, onToggleSubcomponent, onToggleTrabajo, onClose, renderExtra }: ZonePanelProps) {
   const [defaultTipo, setDefaultTipo] = React.useState<InterventionType>('PLANCHADO');
   const [defaultNivel, setDefaultNivel] = React.useState<NivelDanio>('MODERADO');
   const [filtro, setFiltro] = React.useState('');
@@ -223,33 +227,34 @@ export default function ZonePanel({ zoneId, selectedSubcomponents, onToggleSubco
                   )}>
                     {sub.label}
                   </span>
-                  {selected && existing && (
-                    <span className={clsx(
+                  {selected && existing && (existing.tipos ?? [existing.tipoIntervencion]).map(t => (
+                    <span key={t} className={clsx(
                       'text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded border shadow-sm font-mono',
-                      CHIP_CONFIGS[existing.tipoIntervencion].text,
-                      CHIP_CONFIGS[existing.tipoIntervencion].bg,
-                      CHIP_CONFIGS[existing.tipoIntervencion].border
+                      CHIP_CONFIGS[t].text,
+                      CHIP_CONFIGS[t].bg,
+                      CHIP_CONFIGS[t].border
                     )}>
-                      {CHIP_CONFIGS[existing.tipoIntervencion].label.split(' ')[0]}
+                      {CHIP_CONFIGS[t].label.split(' ')[0]}
                     </span>
-                  )}
+                  ))}
                 </button>
 
                 {/* Expanded Section with Intervention Chips (Only visible if selected) */}
                 {selected && existing && (
                   <div className="px-3 pb-3 pt-1 bg-surface-950/30 border-t border-surface-900/60 transition-all duration-300">
                     <p className="text-[9px] text-slate-500 font-bold uppercase tracking-wider mb-2">
-                      Selecciona Tipo de Intervención:
+                      Trabajos (puedes marcar varios):
                     </p>
                     <div className="flex flex-wrap gap-1">
                       {INTERVENTION_OPTIONS.map(([tipo, label]) => {
-                        const isChipActive = existing.tipoIntervencion === tipo;
+                        const isChipActive = (existing.tipos ?? [existing.tipoIntervencion]).includes(tipo);
                         const config = CHIP_CONFIGS[tipo];
                         return (
                           <button
                             key={tipo}
                             type="button"
-                            onClick={() => onToggleSubcomponent(zone.id, sub.id, tipo)}
+                            onClick={() => (onToggleTrabajo ?? onToggleSubcomponent)(zone.id, sub.id, tipo)}
+                            aria-pressed={isChipActive}
                             className={clsx(
                               'px-2 py-1 rounded text-[10px] font-semibold uppercase tracking-wider border transition-all duration-200 focus:outline-none min-h-[26px]',
                               isChipActive

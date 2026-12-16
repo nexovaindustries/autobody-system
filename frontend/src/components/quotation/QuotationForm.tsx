@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
 import { Trash2, FileText, Camera, ImagePlus, X, Layers, Plus, AlertTriangle, Maximize2, Minimize2 } from 'lucide-react';
-import { InterventionType } from '@autobody/shared';
+import { InterventionType, INTERVENTION_LABELS } from '@autobody/shared';
 import { api } from '@/lib/api';
 import { supabase } from '@/lib/supabase';
 import VehicleDiagram from '../vehicle/VehicleDiagram';
@@ -32,10 +32,15 @@ interface Linea {
   horasHombre?: number | string; panos?: number | string; costoManoObra?: number | string;
 }
 
-interface Pieza { zonaId: string; subcomponenteId: string; tipoIntervencion: InterventionType; nivel: NivelDanio; panos?: number }
-
 /** Trabajos que llevan pintura (y por eso paños). */
 const CON_PINTURA = new Set<InterventionType>(['REEMPLAZO', 'MASILLA_Y_PINTURA', 'PINTURA_SOLAMENTE']);
+interface Pieza { zonaId: string; subcomponenteId: string; tipos: InterventionType[]; nivel: NivelDanio; panos?: number }
+
+/** Orden en que se arman las líneas de una pieza con varios trabajos. */
+const ORDEN_TRABAJOS: InterventionType[] = ['REEMPLAZO', 'PLANCHADO', 'REPARACION', 'MASILLA_Y_PINTURA', 'PINTURA_SOLAMENTE', 'REVISION_DIAGNOSTICO', 'LIMPIEZA_DETAILING'];
+const ordenar = (t: InterventionType[]) => [...t].sort((a, b) => ORDEN_TRABAJOS.indexOf(a) - ORDEN_TRABAJOS.indexOf(b));
+const llevaPintura = (pz: { tipos: InterventionType[] }) => pz.tipos.some(t => CON_PINTURA.has(t));
+
 const PANOS_RAPIDOS = [0.25, 0.5, 0.75, 1, 1.5, 2, 3];
 const fmtPanos = (p: number) => ({ 0.25: '¼', 0.5: '½', 0.75: '¾', 1.5: '1½', 2.5: '2½' } as Record<number, string>)[p] ?? String(p);
 interface FotoLocal { id: string; blob: Blob; url: string; tipo: 'image/webp' | 'image/jpeg'; width: number; height: number; originalBytes: number; zonaId: string }
@@ -164,52 +169,76 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
     const sub = zona.subcomponents.find(s => s.id === pz.subcomponenteId)!;
     const nombre = `${sub.label} — ${zona.label}`;
     const base = { origen: `${pz.zonaId}|${pz.subcomponenteId}`, zonaId: pz.zonaId, zonaLabel: zona.label, subcomponenteId: sub.id,
-      subcomponenteLabel: sub.label, tipoIntervencion: pz.tipoIntervencion, nivelDanio: pz.nivel };
+      subcomponenteLabel: sub.label, nivelDanio: pz.nivel };
     const mecanica = CATS_MECANICA.has(categoriaDe(sub.id));
     const secMO: Seccion = mecanica ? 'MECANICA' : 'PLANCHADO';
     const horas = (tipo: InterventionType) => horasPara(baremo, sub.id, tipo, pz.nivel);
     const panos = pz.panos ?? panosPara(sub.id, pz.nivel === 'PERDIDA' ? 'FUERTE' : pz.nivel);
     const repuestoPrevio = previas.find(l => l.origen === base.origen && l.seccion === 'REPUESTO');
     const out: Linea[] = [];
-    const mo = (descripcion: string, h: number): Linea => ({ key: nuevaKey(), ...base, seccion: secMO, descripcion, horasHombre: h, costo_unitario: tarifaHora });
-    const pint = (descripcion: string): Linea => ({ key: nuevaKey(), ...base, seccion: 'PINTURA', descripcion, panos, costo_unitario: tarifaPano });
-    switch (pz.tipoIntervencion) {
-      case 'REEMPLAZO':
-        out.push({ key: nuevaKey(), ...base, seccion: 'REPUESTO', descripcion: nombre, cantidad: repuestoPrevio?.cantidad ?? 1,
-          medida: repuestoPrevio?.medida ?? 'Pza.', costo_unitario: repuestoPrevio?.costo_unitario ?? '',
-          costo_alternativo: repuestoPrevio?.costo_alternativo ?? '', usa_alternativo: repuestoPrevio?.usa_alternativo ?? false });
-        out.push(mo(`Desmontaje y cambio de ${nombre}`, horas('REEMPLAZO')));
-        if (panos > 0) out.push(pint(`Pintar ${nombre}`));
-        break;
-      case 'PLANCHADO': out.push(mo(`Planchar ${nombre}`, horas('PLANCHADO'))); break;
-      case 'MASILLA_Y_PINTURA':
-        out.push(mo(`Masillar y preparar ${nombre}`, Math.max(0.5, redondear2(horas('MASILLA_Y_PINTURA') - horas('PINTURA_SOLAMENTE')))));
-        if (panos > 0) out.push(pint(`Pintar ${nombre}`));
-        break;
-      case 'PINTURA_SOLAMENTE': if (panos > 0) out.push(pint(`Pintar ${nombre}`)); else out.push(mo(`Pintar ${nombre}`, horas('PINTURA_SOLAMENTE'))); break;
-      case 'REPARACION': out.push(mo(`Reparar ${nombre}`, horas('REPARACION'))); break;
-      default: out.push({ ...mo(`${pz.tipoIntervencion === 'LIMPIEZA_DETAILING' ? 'Limpieza de' : 'Revisión / diagnóstico de'} ${nombre}`, horas(pz.tipoIntervencion)), seccion: 'MECANICA' });
+    const mo = (tipo: InterventionType, descripcion: string, h: number): Linea => ({ key: nuevaKey(), ...base, tipoIntervencion: tipo, seccion: secMO, descripcion, horasHombre: h, costo_unitario: tarifaHora });
+    // La pintura va una sola vez por pieza aunque se marquen varios trabajos que la incluyan
+    let pintada = false;
+    const pint = (tipo: InterventionType) => {
+      if (pintada || panos <= 0) return;
+      pintada = true;
+      out.push({ key: nuevaKey(), ...base, tipoIntervencion: tipo, seccion: 'PINTURA', descripcion: `Pintar ${nombre}`, panos, costo_unitario: tarifaPano });
+    };
+    for (const tipo of ordenar(pz.tipos)) {
+      switch (tipo) {
+        case 'REEMPLAZO':
+          out.push({ key: nuevaKey(), ...base, tipoIntervencion: tipo, seccion: 'REPUESTO', descripcion: nombre, cantidad: repuestoPrevio?.cantidad ?? 1,
+            medida: repuestoPrevio?.medida ?? 'Pza.', costo_unitario: repuestoPrevio?.costo_unitario ?? '',
+            costo_alternativo: repuestoPrevio?.costo_alternativo ?? '', usa_alternativo: repuestoPrevio?.usa_alternativo ?? false });
+          out.push(mo(tipo, `Desmontaje y cambio de ${nombre}`, horas('REEMPLAZO')));
+          pint(tipo);
+          break;
+        case 'PLANCHADO': out.push(mo(tipo, `Planchar ${nombre}`, horas('PLANCHADO'))); break;
+        case 'MASILLA_Y_PINTURA':
+          out.push(mo(tipo, `Masillar y preparar ${nombre}`, Math.max(0.5, redondear2(horas('MASILLA_Y_PINTURA') - horas('PINTURA_SOLAMENTE')))));
+          pint(tipo);
+          break;
+        case 'PINTURA_SOLAMENTE':
+          if (panos > 0) pint(tipo);
+          else if (!pz.tipos.includes('MASILLA_Y_PINTURA') && !pz.tipos.includes('REEMPLAZO')) out.push(mo(tipo, `Pintar ${nombre}`, horas('PINTURA_SOLAMENTE')));
+          break;
+        case 'REPARACION': out.push(mo(tipo, `Reparar ${nombre}`, horas('REPARACION'))); break;
+        default: out.push({ ...mo(tipo, `${tipo === 'LIMPIEZA_DETAILING' ? 'Limpieza de' : 'Revisión / diagnóstico de'} ${nombre}`, horas(tipo)), seccion: 'MECANICA' });
+      }
     }
     return out;
   };
 
+  // Marcar / desmarcar la pieza entera
   const togglePieza = (zonaId: string, subcomponenteId: string, tipo: InterventionType, nivel: NivelDanio = 'MODERADO') => {
     const origen = `${zonaId}|${subcomponenteId}`;
     const existe = piezas.find(p => p.zonaId === zonaId && p.subcomponenteId === subcomponenteId);
-    if (existe && existe.tipoIntervencion === tipo) {
+    if (existe) {
       setPiezas(prev => prev.filter(p => p !== existe));
       setLineas(prev => prev.filter(l => l.origen !== origen));
       return;
     }
-    const pz: Pieza = { zonaId, subcomponenteId, tipoIntervencion: nivel === 'PERDIDA' ? 'REEMPLAZO' : tipo, nivel: existe?.nivel ?? nivel, panos: existe?.panos };
-    setPiezas(prev => existe ? prev.map(p => p === existe ? pz : p) : [...prev, pz]);
+    const pz: Pieza = { zonaId, subcomponenteId, tipos: [nivel === 'PERDIDA' ? 'REEMPLAZO' : tipo], nivel };
+    setPiezas(prev => [...prev, pz]);
+    setLineas(prev => [...prev.filter(l => l.origen !== origen), ...generarLineas(pz, prev)]);
+  };
+
+  // Sumar o quitar un trabajo a una pieza ya marcada (puede llevar varios)
+  const toggleTrabajo = (zonaId: string, subcomponenteId: string, tipo: InterventionType) => {
+    const origen = `${zonaId}|${subcomponenteId}`;
+    const existe = piezas.find(p => p.zonaId === zonaId && p.subcomponenteId === subcomponenteId);
+    if (!existe) return togglePieza(zonaId, subcomponenteId, tipo);
+    const tipos = existe.tipos.includes(tipo) ? existe.tipos.filter(t => t !== tipo) : [...existe.tipos, tipo];
+    if (!tipos.length) return togglePieza(zonaId, subcomponenteId, tipo);
+    const pz: Pieza = { ...existe, tipos };
+    setPiezas(prev => prev.map(p => p === existe ? pz : p));
     setLineas(prev => [...prev.filter(l => l.origen !== origen), ...generarLineas(pz, prev)]);
   };
 
   const cambiarNivelPieza = (origen: string, nivel: NivelDanio) => {
     const pz = piezas.find(p => `${p.zonaId}|${p.subcomponenteId}` === origen);
     if (!pz) return;
-    const nueva: Pieza = { ...pz, nivel, tipoIntervencion: nivel === 'PERDIDA' ? 'REEMPLAZO' : pz.tipoIntervencion };
+    const nueva: Pieza = { ...pz, nivel, tipos: nivel === 'PERDIDA' && !pz.tipos.includes('REEMPLAZO') ? ['REEMPLAZO', ...pz.tipos] : pz.tipos };
     setPiezas(prev => prev.map(p => p === pz ? nueva : p));
     setLineas(prev => [...prev.filter(l => l.origen !== origen), ...generarLineas(nueva, prev)]);
   };
@@ -354,7 +383,7 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
     });
   };
 
-  const selected = piezas.map(p => ({ zonaId: p.zonaId, subcomponenteId: p.subcomponenteId, tipoIntervencion: p.tipoIntervencion }));
+  const selected = piezas.map(p => ({ zonaId: p.zonaId, subcomponenteId: p.subcomponenteId, tipoIntervencion: ordenar(p.tipos)[0], tipos: ordenar(p.tipos) }));
   const selectedZoneIds = [...new Set(piezas.map(p => p.zonaId))];
   const zonasLista = tipoVehiculo === 'LIVIANO' ? ZONES_BY_VIEW.extra : zonasDeLista(tipoVehiculo);
   const gruposLista = [...new Set(zonasLista.map(z => (z as any).grupo || 'Otras zonas'))];
@@ -482,10 +511,10 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
               </div>
             ))}
           </div>
-          <ZonePanel zoneId={activeZone} selectedSubcomponents={selected} onToggleSubcomponent={togglePieza} onClose={() => setActiveZone(null)}
+          <ZonePanel zoneId={activeZone} selectedSubcomponents={selected} onToggleSubcomponent={togglePieza} onToggleTrabajo={toggleTrabajo} onClose={() => setActiveZone(null)}
             renderExtra={(zonaId, subId) => {
               const pz = piezas.find(p => p.zonaId === zonaId && p.subcomponenteId === subId);
-              return pz && CON_PINTURA.has(pz.tipoIntervencion) ? SelectorPanos({ origen: `${zonaId}|${subId}` }) : null;
+              return pz && llevaPintura(pz) ? SelectorPanos({ origen: `${zonaId}|${subId}` }) : null;
             }} />
         </div>
         {piezas.length > 0 && (
@@ -499,8 +528,9 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
                   <select className="bg-transparent text-xs font-semibold text-brand-700 min-h-[34px]" value={p.nivel} onChange={e => cambiarNivelPieza(origen, e.target.value as NivelDanio)}>
                     <option value="LEVE">Leve</option><option value="MODERADO">Moderado</option><option value="FUERTE">Fuerte</option><option value="PERDIDA">Pérdida</option>
                   </select>
-                  {CON_PINTURA.has(p.tipoIntervencion) && SelectorPanos({ origen, compacto: true })}
-                  <button type="button" className="px-2 text-red-500 min-h-[34px]" onClick={() => togglePieza(p.zonaId, p.subcomponenteId, p.tipoIntervencion)} aria-label="Quitar pieza"><X size={14} /></button>
+                  <span className="text-[10px] font-semibold text-slate-500">{ordenar(p.tipos).map(t => INTERVENTION_LABELS[t]).join(' + ')}</span>
+                  {llevaPintura(p) && SelectorPanos({ origen, compacto: true })}
+                  <button type="button" className="px-2 text-red-500 min-h-[34px]" onClick={() => togglePieza(p.zonaId, p.subcomponenteId, p.tipos[0])} aria-label="Quitar pieza"><X size={14} /></button>
                 </span>
               );
             })}
