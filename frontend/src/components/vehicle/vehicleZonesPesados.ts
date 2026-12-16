@@ -6,18 +6,18 @@ import type { CategoriaPieza } from '@/lib/baremo';
  * No tienen diagrama: las zonas se eligen de una lista agrupada.
  */
 
-const p = (id: string, label: string, cat?: CategoriaPieza): Subcomponent => ({ id, label, ...(cat ? { cat } : {}) });
-const lados = (base: string, label: string, cat?: CategoriaPieza): Subcomponent[] => [
-  p(`${base}-izq`, `${label} izquierdo`, cat),
-  p(`${base}-der`, `${label} derecho`, cat),
+const p = (id: string, label: string, cat?: CategoriaPieza, panos?: number): Subcomponent => ({ id, label, ...(cat ? { cat } : {}), ...(panos !== undefined ? { panos } : {}) });
+const lados = (base: string, label: string, cat?: CategoriaPieza, panos?: number): Subcomponent[] => [
+  p(`${base}-izq`, `${label} izquierdo`, cat, panos),
+  p(`${base}-der`, `${label} derecho`, cat, panos),
 ];
-const ladosF = (base: string, label: string, cat?: CategoriaPieza): Subcomponent[] => [
-  p(`${base}-izq`, `${label} izquierda`, cat),
-  p(`${base}-der`, `${label} derecha`, cat),
+const ladosF = (base: string, label: string, cat?: CategoriaPieza, panos?: number): Subcomponent[] => [
+  p(`${base}-izq`, `${label} izquierda`, cat, panos),
+  p(`${base}-der`, `${label} derecha`, cat, panos),
 ];
 
-type Pesado = VehicleZone & { vehiculo: 'TRACTO' | 'BUS'; grupo: string };
-const z = (vehiculo: 'TRACTO' | 'BUS', grupo: string, id: string, label: string, subcomponents: Subcomponent[]): Pesado =>
+type Pesado = VehicleZone & { vehiculo: 'TRACTO' | 'BUS' | 'CAMION'; grupo: string };
+const z = (vehiculo: 'TRACTO' | 'BUS' | 'CAMION', grupo: string, id: string, label: string, subcomponents: Subcomponent[]): Pesado =>
   ({ id, label, view: 'extra', vehiculo, grupo, subcomponents });
 
 // ─────────────────────────────── TRACTO ───────────────────────────────
@@ -28,6 +28,7 @@ const TRACTO: Pesado[] = [
     p('tr-capo-bisagras', 'Bisagras / pivotes del capó'),
     p('tr-capo-amortiguadores', 'Amortiguadores / cilindros de capó'),
     p('tr-capo-cierres', 'Cierres / ligas de jebe del capó'),
+    p('tr-mascara', 'Máscara / frente de capó (fibra)', 'fibra'),
     p('tr-parrilla', 'Parrilla / rejilla frontal', 'pieza_pequena'),
     p('tr-parrilla-marco', 'Marco cromado de parrilla', 'pieza_pequena'),
     p('tr-emblema', 'Emblema / letras', 'pieza_pequena'),
@@ -136,6 +137,7 @@ const TRACTO: Pesado[] = [
     ...lados('tr-chasis-larguero', 'Larguero de chasis', 'estructura_pesado'),
     p('tr-chasis-travesanos', 'Travesaños', 'estructura_pesado'),
     p('tr-chasis-puntas', 'Puntas de chasis delanteras', 'estructura_pesado'),
+    p('tr-chasis-parcial', 'Chasis parcial (pintura / tramo)', 'estructura_pesado', 2),
     p('tr-quinta-rueda', 'Quinta rueda', 'suspension_pesado'),
     p('tr-quinta-base', 'Plancha / base de quinta rueda', 'estructura_pesado'),
     p('tr-manitas', 'Manitas y conexiones al remolque', 'sistema_aire'),
@@ -385,4 +387,124 @@ const BUS: Pesado[] = [
   ]),
 ];
 
-export const ZONAS_PESADOS: Pesado[] = [...TRACTO, ...BUS];
+// ───────────────────── CAMIÓN de cabina chata (tipo Hyundai HD78 / Mighty) ─────────────────────
+// Paños tomados de la hoja de taller: guardafango/estribo 1, puerta 1, techo de cabina 2,
+// frente/máscara 2, panel posterior de cabina 1, parachoque delantero 2.
+const CAMION: Pesado[] = [
+  z('CAMION', 'Frente', 'cm-frente', 'Frente / Máscara', [
+    p('cm-mascara', 'Frente / máscara de cabina', 'cabina_pesado', 2),
+    p('cm-parrilla', 'Parrilla / rejilla', 'pieza_pequena'),
+    p('cm-emblema', 'Emblema / letras', 'pieza_pequena'),
+    p('cm-tapa-servicio', 'Tapa de servicio frontal', 'pieza_pequena'),
+    p('cm-frente-refuerzo', 'Refuerzo interno del frente', 'refuerzo'),
+  ]),
+  z('CAMION', 'Frente', 'cm-parachoque', 'Parachoque delantero', [
+    p('cm-para-cuerpo', 'Parachoque delantero', 'cabina_pesado', 2),
+    ...lados('cm-para-extremo', 'Extremo / esquinero de parachoque', 'pieza_pequena', 0.5),
+    ...lados('cm-neblinero', 'Neblinero', 'optica'),
+    p('cm-para-soportes', 'Soportes del parachoque', 'refuerzo'),
+    p('cm-para-pernos', 'Pernos del parachoque', 'tornilleria'),
+  ]),
+  z('CAMION', 'Frente', 'cm-luces-del', 'Faros y luces delanteras', [
+    ...lados('cm-faro', 'Faro principal', 'optica'),
+    ...ladosF('cm-direccional', 'Direccional', 'optica'),
+    p('cm-luces-galibo', 'Luces de gálibo', 'optica'),
+    p('cm-luces-cableado', 'Cableado de luces delanteras', 'electrico'),
+  ]),
+  z('CAMION', 'Cabina', 'cm-cabina', 'Cabina (exterior)', [
+    p('cm-cab-techo', 'Techo de cabina', 'cabina_pesado', 2),
+    p('cm-cab-posterior', 'Panel posterior de cabina', 'cabina_pesado', 1),
+    ...lados('cm-cab-esquinero', 'Esquinero de cabina', 'cabina_pesado', 0.5),
+    ...lados('cm-cab-parante', 'Parante A', 'estructura_pesado', 0.5),
+    p('cm-cab-visera', 'Visera / parasol exterior', 'fibra'),
+    p('cm-cab-deflector', 'Deflector / alerón de techo', 'fibra', 1),
+    p('cm-cab-agarraderas', 'Agarraderas exteriores', 'pieza_pequena'),
+    p('cm-cab-soportes', 'Soportes / tacos de cabina', 'refuerzo'),
+    p('cm-cab-volteo', 'Mecanismo de volteo de cabina'),
+    p('cm-cab-pernos', 'Pernos y remaches de cabina', 'tornilleria'),
+  ]),
+  z('CAMION', 'Cabina', 'cm-puertas', 'Puertas', [
+    ...ladosF('cm-puerta-panel', 'Puerta', 'cabina_pesado', 1),
+    ...ladosF('cm-puerta-vidrio', 'Vidrio de puerta', 'vidrio'),
+    p('cm-puerta-elevador', 'Elevadores de luna', 'mecanismo'),
+    p('cm-puerta-chapa', 'Cerraduras / chapas', 'mecanismo'),
+    p('cm-puerta-manijas', 'Manijas exterior e interior', 'mecanismo'),
+    p('cm-puerta-bisagras', 'Bisagras de puertas', 'mecanismo'),
+    p('cm-puerta-tapiz', 'Tapizado de puertas', 'interior'),
+    p('cm-puerta-burletes', 'Burletes / jebes', 'interior'),
+  ]),
+  z('CAMION', 'Cabina', 'cm-guardafangos', 'Guardafangos y estribos', [
+    ...lados('cm-guarda-estribo', 'Guardafango / estribo', 'cabina_pesado', 1),
+    ...lados('cm-estribo', 'Peldaño de estribo', 'pieza_pequena'),
+    p('cm-guarda-tras', 'Guardafangos traseros', 'pieza_pequena', 1),
+    p('cm-loderas', 'Loderas / faldones de jebe', 'tornilleria'),
+  ]),
+  z('CAMION', 'Cabina', 'cm-espejos', 'Espejos', [
+    ...lados('cm-espejo', 'Espejo lateral', 'pieza_pequena'),
+    ...lados('cm-espejo-brazo', 'Brazo / soporte de espejo', 'mecanismo'),
+    p('cm-espejo-frontal', 'Espejo frontal / de rampa', 'pieza_pequena'),
+  ]),
+  z('CAMION', 'Cabina', 'cm-vidrios', 'Parabrisas y vidrios', [
+    p('cm-parabrisas', 'Parabrisas', 'vidrio_pesado'),
+    p('cm-vidrio-posterior', 'Vidrio posterior de cabina', 'vidrio'),
+    p('cm-plumillas', 'Plumillas', 'tornilleria'),
+    p('cm-limpia-motor', 'Motor y varillaje limpiaparabrisas', 'electrico'),
+  ]),
+  z('CAMION', 'Carrocería', 'cm-carroceria', 'Furgón / baranda / plataforma', [
+    ...lados('cm-furgon-lateral', 'Panel lateral de furgón', 'carroceria_bus', 3),
+    p('cm-furgon-techo', 'Techo de furgón', 'carroceria_bus', 3),
+    p('cm-furgon-frontal', 'Panel frontal de furgón', 'carroceria_bus', 2),
+    ...ladosF('cm-furgon-puerta', 'Puerta posterior de furgón', 'carroceria_bus', 1),
+    p('cm-furgon-puerta-lateral', 'Puerta lateral de furgón', 'carroceria_bus', 1),
+    p('cm-furgon-esquineros', 'Esquineros / perfiles', 'pieza_pequena'),
+    p('cm-baranda', 'Barandas', 'estructura_pesado', 2),
+    p('cm-plataforma-piso', 'Piso de plataforma / furgón', 'estructura_pesado'),
+    p('cm-furgon-chapas', 'Chapas, bisagras y cierres', 'mecanismo'),
+  ]),
+  z('CAMION', 'Chasis', 'cm-chasis', 'Chasis / bastidor', [
+    ...lados('cm-chasis-larguero', 'Larguero de chasis', 'estructura_pesado'),
+    p('cm-chasis-parcial', 'Chasis parcial (pintura / tramo)', 'estructura_pesado', 2),
+    p('cm-chasis-travesanos', 'Travesaños', 'estructura_pesado'),
+    p('cm-defensa-trasera', 'Defensa trasera / circulina', 'refuerzo'),
+    p('cm-chasis-medicion', 'Medición / enderezado de chasis', 'estructura_pesado'),
+  ]),
+  z('CAMION', 'Chasis', 'cm-tanques', 'Tanque, baterías y escape', [
+    p('cm-tanque-combustible', 'Tanque de combustible', 'cabina_pesado', 1),
+    p('cm-caja-baterias', 'Caja y tapa de baterías', 'pieza_pequena'),
+    p('cm-escape', 'Escape / silenciador', 'pieza_pequena'),
+  ]),
+  z('CAMION', 'Mecánica', 'cm-electrico', 'Sistema eléctrico', [
+    p('cm-fusiblera', 'Caja de fusibles y relés', 'electrico'),
+    p('cm-arnes', 'Arnés de cabina y chasis', 'electrico'),
+    p('cm-baterias', 'Baterías', 'electrico'),
+    p('cm-escaneo', 'Escaneo y borrado de códigos', 'electrico'),
+  ]),
+  z('CAMION', 'Mecánica', 'cm-enfriamiento', 'Enfriamiento y A/C', [
+    p('cm-radiador', 'Radiador', 'enfriamiento'),
+    p('cm-intercooler', 'Intercooler', 'enfriamiento'),
+    p('cm-condensador', 'Condensador de A/C', 'enfriamiento'),
+    p('cm-carga-ac', 'Vacío y carga de gas A/C', 'enfriamiento'),
+  ]),
+  z('CAMION', 'Mecánica', 'cm-ruedas', 'Ruedas, ejes y suspensión', [
+    ...lados('cm-aro-del', 'Aro delantero', 'suspension_pesado'),
+    p('cm-aros-tras', 'Aros traseros (duales)', 'suspension_pesado'),
+    p('cm-muelles', 'Muelles / ballestas', 'suspension_pesado'),
+    p('cm-amortiguadores', 'Amortiguadores', 'suspension_pesado'),
+    p('cm-direccion', 'Barra / terminales de dirección', 'suspension_pesado'),
+    p('cm-alineamiento', 'Alineamiento', 'suspension_pesado'),
+  ]),
+  z('CAMION', 'Interior', 'cm-interior', 'Interior de cabina', [
+    p('cm-int-tablero', 'Tablero', 'interior'),
+    p('cm-int-asientos', 'Asientos', 'interior'),
+    p('cm-int-cinturones', 'Cinturones de seguridad', 'seguridad_pasiva'),
+    p('cm-int-tapiz-techo', 'Tapiz de techo', 'interior'),
+  ]),
+  z('CAMION', 'Posterior', 'cm-posterior', 'Luces posteriores', [
+    ...lados('cm-faro-post', 'Faro posterior', 'optica'),
+    p('cm-luz-placa', 'Luz de placa y portaplaca', 'pieza_pequena'),
+    p('cm-reflectivos', 'Cintas reflectivas', 'tornilleria'),
+    p('cm-alarma-retroceso', 'Alarma de retroceso', 'electrico'),
+  ]),
+];
+
+export const ZONAS_PESADOS: Pesado[] = [...TRACTO, ...BUS, ...CAMION];

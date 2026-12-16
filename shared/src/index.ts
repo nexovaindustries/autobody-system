@@ -104,6 +104,8 @@ export interface Subcomponent {
   label: string;
   /** Categoría del baremo de horas hombre (si no se indica, se deduce del id) */
   cat?: string;
+  /** Paños de pintura de la pieza (si no se indica, salen de su categoría) */
+  panos?: number;
 }
 
 export interface VehicleZone {
@@ -111,7 +113,7 @@ export interface VehicleZone {
   label: string;
   view: 'top' | 'front' | 'rear' | 'left' | 'right' | 'extra';
   /** Tipo de vehículo de la zona (por defecto LIVIANO: auto / camioneta) */
-  vehiculo?: 'LIVIANO' | 'TRACTO' | 'BUS';
+  vehiculo?: 'LIVIANO' | 'TRACTO' | 'BUS' | 'CAMION';
   /** Agrupación para mostrar las zonas sin diagrama */
   grupo?: string;
   subcomponents: Subcomponent[];

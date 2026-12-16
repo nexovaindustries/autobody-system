@@ -78,7 +78,7 @@ export default function Dashboard() {
         <StatCard label="Total Órdenes" value={totalOrders} icon={CheckCircle} />
         <StatCard
           label="Ingresos del Mes"
-          value={`S/. ${(stats?.monthlyRevenue ?? 0).toLocaleString('es-PE', { minimumFractionDigits: 0 })}`}
+          value={`S/. ${(stats?.monthlyRevenue ?? 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
           icon={TrendingUp}
           sub="cotizaciones aprobadas"
         />

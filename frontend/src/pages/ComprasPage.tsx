@@ -12,7 +12,8 @@ const r2 = (v: number) => Math.round(v * 100) / 100;
 
 function NuevaCompra({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient();
-  const [f, setF] = useState({ ruc: '', razon_social: '', doc_tipo: '01', serie: '', numero: '', fecha_emision: hoyLima(), fecha_vencimiento: '', moneda: 'PEN', tipo_cambio: '', total: '', ot: '' });
+  const [f, setF] = useState({ ruc: '', razon_social: '', doc_tipo: '01', serie: '', numero: '', fecha_emision: hoyLima(), fecha_vencimiento: '', moneda: 'PEN', tipo_cambio: '', total: '', ot: '', cuenta_gasto: '' });
+  const { data: gastos = [] } = useQuery({ queryKey: ['cuentas_gasto', f.fecha_emision.slice(0, 4)], queryFn: () => rpc('cuentas_gasto', { p_anio: Number(f.fecha_emision.slice(0, 4)) }) as Promise<any[]> });
   const [items, setItems] = useState<{ part_id: string; descripcion: string; cantidad: string; costo_unitario: string }[]>([]);
   const { data: partes = [] } = useQuery({ queryKey: ['partes'], queryFn: async () => (await supabase.from('parts').select('id, codigo, descripcion').eq('activo', true).order('descripcion')).data ?? [] });
   const { data: proveedor } = useQuery({
@@ -27,7 +28,7 @@ function NuevaCompra({ onClose }: { onClose: () => void }) {
       return rpc('registrar_compra', { p: {
         proveedor: { ruc: f.ruc, razon_social: f.razon_social || (proveedor as any)?.razon_social },
         doc_tipo: f.doc_tipo, serie: f.serie.toUpperCase(), numero: f.numero, fecha_emision: f.fecha_emision, fecha_vencimiento: f.fecha_vencimiento || null,
-        moneda: f.moneda, tipo_cambio: f.tipo_cambio || null, base, igv, total, orden_id,
+        moneda: f.moneda, tipo_cambio: f.tipo_cambio || null, base, igv, total, orden_id, cuenta_gasto: f.cuenta_gasto || null,
         items: items.filter(i => i.descripcion && Number(i.cantidad) > 0).map(i => ({ ...i, part_id: i.part_id || null, orden_id })),
       } });
     },
@@ -48,6 +49,9 @@ function NuevaCompra({ onClose }: { onClose: () => void }) {
         <Field label="O.T. (si es para un vehículo)"><input className="input font-mono" inputMode="numeric" value={f.ot} onChange={e => setF({ ...f, ot: e.target.value.replace(/\D/g, '') })} /></Field>
         <Field label="Moneda"><select className="select" value={f.moneda} onChange={e => setF({ ...f, moneda: e.target.value })}><option value="PEN">Soles</option><option value="USD">Dólares</option></select></Field>
         {f.moneda === 'USD' && <Field label="Tipo de cambio"><input className="input" type="number" step="any" value={f.tipo_cambio} onChange={e => setF({ ...f, tipo_cambio: e.target.value })} /></Field>}
+        <Field label="Cuenta de gasto" className="sm:col-span-2"><select className="select" value={f.cuenta_gasto} onChange={e => setF({ ...f, cuenta_gasto: e.target.value })}>
+          <option value="">90.5.1.023 · OPE REPUESTOS Y ACCESORIOS (por defecto)</option>
+          {(gastos as any[]).map(g => <option key={g.codigo} value={g.codigo}>{g.codigo} · {g.nombre}</option>)}</select></Field>
         <Field label="Total con IGV"><input className="input text-right font-mono" type="number" step="any" value={f.total} onChange={e => setF({ ...f, total: e.target.value })} /></Field>
       </div>
       <p className="text-sm text-slate-600 mt-2">Base {base.toFixed(2)} · IGV {igv.toFixed(2)}</p>

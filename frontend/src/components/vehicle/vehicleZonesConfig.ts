@@ -2,11 +2,12 @@ import { VehicleZone, Subcomponent } from '@autobody/shared';
 import type { CategoriaPieza } from '@/lib/baremo';
 import { ZONAS_PESADOS } from './vehicleZonesPesados';
 
-export type TipoVehiculo = 'LIVIANO' | 'TRACTO' | 'BUS';
+export type TipoVehiculo = 'LIVIANO' | 'TRACTO' | 'BUS' | 'CAMION';
 export const TIPOS_VEHICULO: { id: TipoVehiculo; label: string }[] = [
   { id: 'LIVIANO', label: 'Auto / Camioneta' },
   { id: 'TRACTO', label: 'Tracto' },
   { id: 'BUS', label: 'Bus' },
+  { id: 'CAMION', label: 'Camión' },
 ];
 
 /**
@@ -486,6 +487,13 @@ export const ZONES_BY_VIEW = {
   front: VEHICLE_ZONES_CONFIG.filter(z => z.view === 'front'),
   rear: VEHICLE_ZONES_CONFIG.filter(z => z.view === 'rear'),
   extra: VEHICLE_ZONES_CONFIG.filter(z => z.view === 'extra' && (z.vehiculo ?? 'LIVIANO') === 'LIVIANO'),
+};
+
+/** Paños declarados por pieza (hojas de taller): mandan sobre los de la categoría. */
+export const PANOS_POR_PIEZA: Record<string, number> = {
+  // Autos y camionetas (hoja de taller): parante A medio paño, zócalo un paño
+  'parante-a-izq': 0.5, 'parante-a-der': 0.5, 'zocalo-izq': 1, 'zocalo-der': 1,
+  ...Object.fromEntries(VEHICLE_ZONES_CONFIG.flatMap(z => z.subcomponents.filter(s => s.panos !== undefined).map(s => [s.id, s.panos as number]))),
 };
 
 /** Categoría del baremo declarada en el catálogo para cada pieza (por id). */

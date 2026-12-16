@@ -49,12 +49,12 @@ export default function Sidebar() {
     <aside className="hidden md:flex w-16 lg:w-56 bg-surface-900 border-r border-surface-800 flex-col h-[100dvh] sticky top-0 pt-[env(safe-area-inset-top)]">
       <div className="p-4 border-b border-surface-800">
         <div className="flex items-center gap-2">
-          <div className="w-8 h-8 bg-brand-500 rounded-lg flex items-center justify-center flex-shrink-0">
+          <div className="lg:hidden w-8 h-8 bg-brand-500 rounded-lg flex items-center justify-center flex-shrink-0">
             <Wrench size={16} className="text-white" />
           </div>
           <div className="hidden lg:block overflow-hidden">
-            <p className="font-black text-sm leading-tight"><span className="text-slate-800">AUTO</span><span className="text-brand-500">BODY</span></p>
-            <p className="text-[10px] text-slate-500 leading-tight">ERP del taller</p>
+            <img src="logo-autobody.png" alt="Auto Body" className="h-10 w-auto" />
+            <p className="text-[10px] text-slate-500 leading-tight mt-1">ERP del taller</p>
           </div>
         </div>
       </div>
@@ -100,8 +100,7 @@ export function MobileHeader() {
     <header className="md:hidden sticky top-0 z-30 bg-surface-900/95 backdrop-blur border-b border-surface-800 pt-[env(safe-area-inset-top)]">
       <div className="flex items-center justify-between px-4 h-14">
         <div className="flex items-center gap-2">
-          <div className="w-8 h-8 bg-brand-500 rounded-lg flex items-center justify-center"><Wrench size={16} className="text-white" /></div>
-          <p className="font-black text-sm"><span className="text-slate-800">AUTO</span><span className="text-brand-500">BODY</span></p>
+          <img src="logo-autobody.png" alt="Auto Body" className="h-9 w-auto" />
         </div>
         <div className="flex items-center gap-2">
           <span className="text-xs text-slate-500 max-w-[120px] truncate">{user?.name}</span>

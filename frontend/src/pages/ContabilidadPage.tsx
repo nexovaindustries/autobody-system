@@ -107,31 +107,57 @@ function Plan({ anio }: { anio: number }) {
   const qc = useQueryClient();
   const rol = useAuthStore(s => s.user?.role);
   const [n, setN] = useState({ codigo: '', nombre: '', tipo: 'GASTO', naturaleza: 'D' });
-  const { data: cuentas = [] } = useQuery({ queryKey: ['plan', anio], queryFn: async () => (await supabase.from('accounts').select('*').eq('anio', anio).order('codigo')).data ?? [] });
+  const [buscar, setBuscar] = useState('');
+  // El plan real tiene ~2.500 cuentas por año y la API entrega de a 1.000: se lee por páginas
+  const { data: cuentas = [], isLoading } = useQuery({
+    queryKey: ['plan', anio],
+    queryFn: async () => {
+      const todas: any[] = [];
+      for (let desde = 0; ; desde += 1000) {
+        const { data, error } = await supabase.from('accounts').select('codigo, nombre, tipo, acepta_movimiento, activa, nivel, destino_cargo, destino_abono')
+          .eq('anio', anio).eq('activa', true).order('codigo').range(desde, desde + 999);
+        if (error) throw error;
+        todas.push(...(data ?? []));
+        if (!data || data.length < 1000) break;
+      }
+      return todas;
+    },
+  });
+  const nivelDe = (codigo: string) => codigo.includes('.') ? codigo.split('.').length : Math.min(4, Math.max(1, codigo.length - 1));
   const crear = useMutation({
-    mutationFn: async () => { const { error } = await supabase.from('accounts').insert({ ...n, anio, acepta_movimiento: n.codigo.length > 2 }); if (error) throw error; },
+    mutationFn: async () => {
+      const { error } = await supabase.from('accounts').insert({ ...n, anio, nivel: nivelDe(n.codigo), acepta_movimiento: nivelDe(n.codigo) >= 4 });
+      if (error) throw error;
+    },
     onSuccess: () => { toast.success('Cuenta creada'); setN({ codigo: '', nombre: '', tipo: 'GASTO', naturaleza: 'D' }); qc.invalidateQueries({ queryKey: ['plan'] }); },
     onError: (e: any) => toast.error(e.message),
   });
+  const q = buscar.trim().toLowerCase();
+  const visibles = (cuentas as any[]).filter(c => !q || c.codigo.startsWith(q) || c.nombre.toLowerCase().includes(q));
   return (
     <>
       {puede(rol, ['CONTABILIDAD']) && (
         <div className="card p-4 mb-3 grid grid-cols-2 sm:grid-cols-5 gap-2 items-end">
-          <Field label="Código"><input className="input font-mono" value={n.codigo} onChange={e => setN({ ...n, codigo: e.target.value.replace(/\D/g, '') })} /></Field>
+          <Field label="Código"><input className="input font-mono" value={n.codigo} placeholder="65.6.1.002" onChange={e => setN({ ...n, codigo: e.target.value.replace(/[^\d.]/g, '') })} /></Field>
           <Field label="Nombre" className="sm:col-span-2"><input className="input" value={n.nombre} onChange={e => setN({ ...n, nombre: e.target.value })} /></Field>
           <Field label="Tipo"><select className="select" value={n.tipo} onChange={e => setN({ ...n, tipo: e.target.value, naturaleza: ['PASIVO', 'PATRIMONIO', 'INGRESO'].includes(e.target.value) ? 'A' : 'D' })}>
             {['ACTIVO', 'PASIVO', 'PATRIMONIO', 'GASTO', 'INGRESO', 'RESULTADO', 'ORDEN'].map(t => <option key={t}>{t}</option>)}</select></Field>
           <button className="btn-primary" disabled={!n.codigo || !n.nombre || crear.isPending} onClick={() => crear.mutate()}>Agregar</button>
         </div>
       )}
+      <div className="flex items-center gap-3 mb-3">
+        <input className="input max-w-sm" placeholder="Buscar por código (65.6) o nombre…" value={buscar} onChange={e => setBuscar(e.target.value)} />
+        <span className="text-xs text-slate-500">{isLoading ? 'Cargando…' : `${visibles.length} de ${cuentas.length} cuentas`}</span>
+      </div>
       <div className="card overflow-x-auto"><table className="w-full text-sm"><tbody>
-        {(cuentas as any[]).map(c => (
-          <tr key={c.codigo} className="table-row"><td className="px-4 py-2 font-mono" style={{ paddingLeft: 16 + (c.codigo.length - 2) * 10 }}>{c.codigo}</td>
+        {visibles.slice(0, 600).map(c => (
+          <tr key={c.codigo} className="table-row"><td className="px-4 py-2 font-mono whitespace-nowrap" style={{ paddingLeft: 16 + ((c.nivel ?? nivelDe(c.codigo)) - 1) * 14 }}>{c.codigo}</td>
             <td className={c.acepta_movimiento ? '' : 'font-bold'}>{c.nombre}</td><td className="text-xs text-slate-500">{c.tipo}</td>
-            <td className="text-xs text-slate-500 px-4">{c.acepta_movimiento ? 'Movimiento' : 'Título'}</td></tr>
+            <td className="text-xs text-slate-500 px-4 whitespace-nowrap">{c.destino_cargo ? `Destino: ${c.destino_cargo} / ${c.destino_abono ?? '79.1.0.001'}` : (c.acepta_movimiento ? 'Movimiento' : 'Título')}</td></tr>
         ))}
       </tbody></table></div>
-      <p className="text-xs text-slate-500 mt-2">Plan de cuentas inicial (PCGE). Se completará con el plan real al migrar el histórico del sistema anterior.</p>
+      {visibles.length > 600 && <p className="text-xs text-slate-500 mt-2">Se muestran las primeras 600: escriba en el buscador para acotar.</p>}
+      <p className="text-xs text-slate-500 mt-2">Plan de cuentas de M &amp; T AUTO BODY S.A.C., traído del sistema anterior. Las cuentas 9x con destino generan solas su cargo 6x y su abono 79.</p>
     </>
   );
 }

@@ -1,5 +1,5 @@
 import type { InterventionType } from '@autobody/shared';
-import { CATEGORIA_POR_PIEZA } from '@/components/vehicle/vehicleZonesConfig';
+import { CATEGORIA_POR_PIEZA, PANOS_POR_PIEZA } from '@/components/vehicle/vehicleZonesConfig';
 
 /**
  * Baremo de horas hombre (HH) por tipo de pieza y tipo de trabajo.
@@ -188,7 +188,7 @@ export const redondear2 = (n: number) => Math.round(n * 100) / 100;
 
 // ─── Paños de pintura por tipo de pieza (AB-OP-F-02: se cobra por paño, en pasos de 0.25) ───
 export const DEFAULT_PANOS: Record<CategoriaPieza, number> = {
-  techo: 2, capo_maletero: 2, puerta: 1, aleta_delantera: 1, aleta_trasera: 1.5, parachoques: 1.5,
+  techo: 2, capo_maletero: 2, puerta: 1, aleta_delantera: 1, aleta_trasera: 1, parachoques: 2,
   refuerzo: 0.5, pieza_pequena: 0.25, optica: 0, vidrio: 0, interior: 0, mecanismo: 0, tornilleria: 0,
   electrico: 0, estructura: 1, seguridad_pasiva: 0, enfriamiento: 0, suspension: 0, tolva: 2,
   cabina_pesado: 3, carroceria_bus: 3, fibra: 2, estructura_pesado: 2, vidrio_pesado: 0, suspension_pesado: 0, sistema_aire: 0,
@@ -201,7 +201,7 @@ export const CATS_MECANICA = new Set<CategoriaPieza>(['electrico', 'enfriamiento
 export const cuartoPano = (n: number) => (n <= 0 ? 0 : Math.max(0.25, Math.ceil(n * 4) / 4));
 
 export function panosPara(subcomponenteId: string, nivel?: NivelDanio | null): number {
-  const base = DEFAULT_PANOS[categoriaDe(subcomponenteId)] ?? 0;
+  const base = PANOS_POR_PIEZA[subcomponenteId] ?? DEFAULT_PANOS[categoriaDe(subcomponenteId)] ?? 0;
   if (!base) return 0;
   return cuartoPano(nivel === 'LEVE' ? base * 0.5 : base);
 }

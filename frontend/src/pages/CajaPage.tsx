@@ -41,7 +41,8 @@ function NuevoCobro({ onClose }: { onClose: () => void }) {
         </div>
         <Field label="Concepto"><select className="select" value={f.concepto} onChange={e => setF({ ...f, concepto: e.target.value })}>{CONCEPTOS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
         <Field label="Medio"><select className="select" value={f.medio} onChange={e => setF({ ...f, medio: e.target.value })}>{MEDIOS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
-        {f.medio !== 'EFECTIVO' && <Field label="Banco"><input className="input" value={f.banco} onChange={e => setF({ ...f, banco: e.target.value })} placeholder="BCP, BBVA…" /></Field>}
+        {f.medio !== 'EFECTIVO' && f.medio !== 'YAPE_PLIN' && <Field label="Banco"><select className="select" value={f.banco || 'BCP'} onChange={e => setF({ ...f, banco: e.target.value })}>
+          <option value="BCP">BCP</option><option value="BBVA">BBVA (Continental)</option></select></Field>}
         {f.medio !== 'EFECTIVO' && <Field label="N° operación"><input className="input" value={f.operacion_numero} onChange={e => setF({ ...f, operacion_numero: e.target.value })} /></Field>}
         <Field label="Moneda"><select className="select" value={f.moneda} onChange={e => setF({ ...f, moneda: e.target.value })}><option value="PEN">Soles</option><option value="USD">Dólares</option></select></Field>
         {f.moneda === 'USD' && <Field label="Tipo de cambio"><input className="input" type="number" step="any" value={f.tipo_cambio} onChange={e => setF({ ...f, tipo_cambio: e.target.value })} /></Field>}

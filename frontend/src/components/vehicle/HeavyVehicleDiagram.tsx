@@ -3,11 +3,11 @@ import clsx from 'clsx';
 import { ZONE_BY_ID } from './vehicleZonesConfig';
 
 /**
- * Diagrama de vehículos pesados (tracto y bus), mismo estilo que el del auto:
+ * Diagrama de vehículos pesados (tracto, bus y camión de cabina chata), mismo estilo que el del auto:
  * cada forma es una zona que se toca para ver sus piezas.
  */
 
-type Tipo = 'TRACTO' | 'BUS';
+type Tipo = 'TRACTO' | 'BUS' | 'CAMION';
 
 interface Props {
   tipo: Tipo;
@@ -279,7 +279,123 @@ const BusPosterior: React.FC<DibujoProps> = ({ z, etiqueta }) => (
   </svg>
 );
 
+// ───────────────────── CAMIÓN de cabina chata (tipo HD78) ─────────────────────
+const CamionLateral: React.FC<DibujoProps> = ({ z, etiqueta }) => {
+  const ruedaZ: DibujoProps['z'] = (id, v) => z(id === '__rueda' ? 'cm-ruedas' : id, v);
+  return (
+    <svg viewBox="0 0 640 290" className="w-full max-w-[560px]">
+      <Defs />
+      <Suelo x1={20} x2={620} y={262} />
+      {/* Furgón / carrocería */}
+      <path d="M 184 40 L 612 40 L 612 206 L 184 206 Z" {...z('cm-carroceria')} />
+      {[254, 324, 394, 464, 534].map(x => <path key={x} d={`M ${x} 46 L ${x} 200`} stroke="#cbd5e1" strokeWidth="2" style={NP} />)}
+      {/* Chasis */}
+      <path d="M 40 206 L 614 206 L 614 218 L 40 218 Z" {...z('cm-chasis', 'oscuro')} />
+      {/* Cabina chata */}
+      <path d="M 38 206 L 32 124 Q 30 76 60 66 L 162 62 Q 174 62 174 74 L 174 206 Z" {...z('cm-cabina')} />
+      {/* Frente / máscara (de canto) */}
+      <path d="M 32 128 L 40 128 L 44 206 L 38 206 Z" {...z('cm-frente')} />
+      {/* Parabrisas de canto */}
+      <path d="M 34 120 L 40 80 L 54 76 L 48 120 Z" {...z('cm-vidrios', 'vidrio')} />
+      {/* Puerta */}
+      <path d="M 62 94 L 152 92 L 152 196 L 62 196 Z" {...z('cm-puertas')} />
+      <path d="M 68 100 L 146 98 L 146 138 L 68 140 Z" fill="#bfe3f8" stroke="#7fc4ec" style={NP} />
+      <rect x="132" y="150" width="12" height="4" rx="2" fill="#94a3b8" style={NP} />
+      {/* Espejo */}
+      <path d="M 34 96 L 22 92" stroke="#64748b" strokeWidth="3" style={NP} />
+      <path d="M 10 80 L 24 80 L 24 112 L 10 112 Z" {...z('cm-espejos')} />
+      {/* Faro y parachoque */}
+      <path d="M 34 178 L 46 178 L 46 194 L 34 194 Z" {...z('cm-luces-del', 'luz')} />
+      <path d="M 18 206 L 46 206 L 48 232 L 22 232 Q 16 230 16 222 Z" {...z('cm-parachoque')} />
+      {/* Guardafango / estribo delantero y guardafango trasero */}
+      <path d="M 56 216 Q 98 168 142 216 L 132 216 Q 98 184 66 216 Z" {...z('cm-guardafangos')} />
+      <path d="M 152 196 L 174 196 L 174 208 L 152 208 Z" {...z('cm-guardafangos')} />
+      <path d="M 424 206 Q 474 170 524 206 L 514 206 Q 474 182 434 206 Z" {...z('cm-guardafangos')} />
+      {/* Tanque */}
+      <path d="M 206 220 L 286 220 Q 294 220 294 232 Q 294 244 286 244 L 206 244 Q 198 244 198 232 Q 198 220 206 220 Z" {...z('cm-tanques')} />
+      {/* Luz posterior */}
+      <path d="M 604 192 L 618 192 L 618 206 L 604 206 Z" {...z('cm-posterior', 'stop')} />
+      {/* Ruedas */}
+      <Rueda cx={99} cy={238} r={26} z={ruedaZ} />
+      <Rueda cx={474} cy={238} r={26} z={ruedaZ} />
+      {etiqueta('cm-carroceria', 398, 126, 'FURGÓN / CARROCERÍA')}
+      {etiqueta('cm-cabina', 110, 82, 'CABINA')}
+      {etiqueta('cm-puertas', 106, 176, 'PUERTA')}
+      {etiqueta('cm-tanques', 246, 236, 'TANQUE')}
+      {etiqueta('cm-chasis', 360, 232, 'CHASIS')}
+    </svg>
+  );
+};
+
+const CamionFrontal: React.FC<DibujoProps> = ({ z, etiqueta }) => (
+  <svg viewBox="0 0 400 320" className="w-full max-w-[340px]">
+    <Defs />
+    <Suelo x1={70} x2={330} y={300} />
+    {/* Cabina (techo y costados) */}
+    <path d="M 96 44 Q 96 24 116 24 L 284 24 Q 304 24 304 44 L 304 210 L 96 210 Z" {...z('cm-cabina')} />
+    {/* Parabrisas */}
+    <path d="M 112 50 L 288 50 L 284 124 L 116 124 Z" {...z('cm-vidrios', 'vidrio')} />
+    <path d="M 200 50 L 200 124" stroke="#7fc4ec" style={NP} />
+    {/* Frente / máscara */}
+    <path d="M 106 130 L 294 130 L 294 204 L 106 204 Z" {...z('cm-frente')} />
+    {[146, 156, 166].map(y => <path key={y} d={`M 160 ${y} L 240 ${y}`} stroke="#94a3b8" strokeWidth="2" style={NP} />)}
+    {/* Faros */}
+    <path d="M 110 176 L 148 176 L 148 196 L 110 196 Z" {...z('cm-luces-del', 'luz')} />
+    <path d="M 252 176 L 290 176 L 290 196 L 252 196 Z" {...z('cm-luces-del', 'luz')} />
+    {/* Espejos */}
+    <path d="M 96 74 L 80 74 M 304 74 L 320 74" stroke="#64748b" strokeWidth="3" style={NP} />
+    <path d="M 60 60 L 80 60 L 80 116 L 60 116 Z" {...z('cm-espejos')} />
+    <path d="M 320 60 L 340 60 L 340 116 L 320 116 Z" {...z('cm-espejos')} />
+    {/* Estribos / guardafangos */}
+    <path d="M 72 176 L 96 176 L 96 224 L 72 224 Z" {...z('cm-guardafangos')} />
+    <path d="M 304 176 L 328 176 L 328 224 L 304 224 Z" {...z('cm-guardafangos')} />
+    {/* Parachoque */}
+    <path d="M 84 210 L 316 210 L 312 244 L 88 244 Z" {...z('cm-parachoque')} />
+    {/* Ruedas */}
+    <path d="M 88 248 L 124 248 L 124 300 L 88 300 Z" {...z('cm-ruedas', 'oscuro')} />
+    <path d="M 276 248 L 312 248 L 312 300 L 276 300 Z" {...z('cm-ruedas', 'oscuro')} />
+    {etiqueta('cm-cabina', 200, 40, 'TECHO / CABINA')}
+    {etiqueta('cm-vidrios', 200, 94, 'PARABRISAS')}
+    {etiqueta('cm-frente', 200, 190, 'FRENTE / MÁSCARA')}
+    {etiqueta('cm-parachoque', 200, 232, 'PARACHOQUE')}
+  </svg>
+);
+
+const CamionPosterior: React.FC<DibujoProps> = ({ z, etiqueta }) => (
+  <svg viewBox="0 0 400 320" className="w-full max-w-[340px]">
+    <Defs />
+    <Suelo x1={50} x2={350} y={300} />
+    {/* Puertas posteriores del furgón */}
+    <path d="M 70 20 L 330 20 L 330 232 L 70 232 Z" {...z('cm-carroceria')} />
+    <path d="M 200 26 L 200 226" stroke="#94a3b8" strokeWidth="2" style={NP} />
+    {[60, 120, 180].map(y => <g key={y} style={NP}><rect x="74" y={y} width="8" height="16" fill="#94a3b8" /><rect x="318" y={y} width="8" height="16" fill="#94a3b8" /></g>)}
+    <path d="M 188 120 L 194 120 L 194 160 L 188 160 Z M 206 120 L 212 120 L 212 160 L 206 160 Z" fill="#64748b" style={NP} />
+    {/* Defensa / chasis */}
+    <path d="M 96 240 L 304 240 L 304 256 L 96 256 Z" {...z('cm-chasis', 'oscuro')} />
+    {/* Luces */}
+    <path d="M 74 238 L 96 238 L 96 258 L 74 258 Z" {...z('cm-posterior', 'stop')} />
+    <path d="M 304 238 L 326 238 L 326 258 L 304 258 Z" {...z('cm-posterior', 'stop')} />
+    {/* Loderas */}
+    <path d="M 110 262 L 146 262 L 146 298 L 110 298 Z" {...z('cm-guardafangos', 'oscuro')} />
+    <path d="M 254 262 L 290 262 L 290 298 L 254 298 Z" {...z('cm-guardafangos', 'oscuro')} />
+    {/* Ruedas duales */}
+    <path d="M 56 252 L 104 252 L 104 302 L 56 302 Z" {...z('cm-ruedas', 'oscuro')} />
+    <path d="M 296 252 L 344 252 L 344 302 L 296 302 Z" {...z('cm-ruedas', 'oscuro')} />
+    <path d="M 80 252 L 80 302 M 320 252 L 320 302" stroke="#94a3b8" strokeWidth="2" style={NP} />
+    {etiqueta('cm-carroceria', 200, 90, 'PUERTAS DE FURGÓN')}
+    {etiqueta('cm-chasis', 200, 276, 'DEFENSA / CHASIS')}
+  </svg>
+);
+
 const VISTAS: Record<Tipo, Vista[]> = {
+  CAMION: [
+    { id: 'lateral', label: 'Lateral', Svg: CamionLateral,
+      zonas: ['cm-carroceria', 'cm-chasis', 'cm-cabina', 'cm-frente', 'cm-vidrios', 'cm-puertas', 'cm-espejos', 'cm-luces-del', 'cm-parachoque', 'cm-guardafangos', 'cm-tanques', 'cm-posterior', 'cm-ruedas'] },
+    { id: 'frontal', label: 'Frontal', Svg: CamionFrontal,
+      zonas: ['cm-cabina', 'cm-vidrios', 'cm-frente', 'cm-luces-del', 'cm-espejos', 'cm-guardafangos', 'cm-parachoque', 'cm-ruedas'] },
+    { id: 'posterior', label: 'Posterior', Svg: CamionPosterior,
+      zonas: ['cm-carroceria', 'cm-chasis', 'cm-posterior', 'cm-guardafangos', 'cm-ruedas'] },
+  ],
   TRACTO: [
     { id: 'lateral', label: 'Lateral', Svg: TractoLateral,
       zonas: ['tr-capo', 'tr-parachoque', 'tr-luces-del', 'tr-cabina', 'tr-puertas', 'tr-espejos', 'tr-vidrios', 'tr-dormitorio', 'tr-guardafangos', 'tr-tanques', 'tr-chasis', 'tr-ruedas', 'tr-posterior'] },
@@ -386,7 +502,7 @@ export default function HeavyVehicleDiagram({ tipo, selectedZones, onZoneClick, 
       </div>
 
       <p className="text-[11px] text-slate-500 text-center">
-        Toca una parte del {tipo === 'BUS' ? 'bus' : 'tracto'} para ver sus piezas. Eléctrico, aire, interior y mecánica están en la lista de abajo.
+        Toca una parte del {tipo === 'BUS' ? 'bus' : tipo === 'CAMION' ? 'camión' : 'tracto'} para ver sus piezas. Eléctrico, aire, interior y mecánica están en la lista de abajo.
       </p>
     </div>
   );

@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
-import { Wrench, Eye, EyeOff, Key, Check, AlertCircle } from 'lucide-react';
+import { Eye, EyeOff, Key, Check, AlertCircle } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/stores/authStore';
 import { InstallButton } from '@/components/ui/Pwa';
@@ -69,14 +69,8 @@ export default function LoginPage() {
       <div className="w-full max-w-sm">
         {/* Logo */}
         <div className="text-center mb-8">
-          <div className="w-16 h-16 bg-brand-500 rounded-2xl flex items-center justify-center mx-auto mb-4">
-            <Wrench size={32} className="text-white" />
-          </div>
-          <h1 className="text-2xl font-black">
-            <span className="text-slate-800">AUTO</span>
-            <span className="text-brand-500">BODY</span>
-            <span className="text-slate-800"> SAC</span>
-          </h1>
+          <img src="logo-autobody.png" alt="Auto Body" className="h-20 w-auto mx-auto mb-3" />
+          <h1 className="sr-only">M &amp; T AUTO BODY S.A.C.</h1>
           <p className="text-slate-500 text-sm mt-1">Sistema de Gestión Interno</p>
         </div>
 

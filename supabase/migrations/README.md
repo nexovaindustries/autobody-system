@@ -16,6 +16,8 @@ Aplicadas (registro de Supabase, `supabase_migrations`):
 | 20261215 | erp_f2_estados_orden | Estados: pendiente aseguradora, aprobación cliente, en producción, pérdida total, anulado |
 | 20261215 | erp_f2_operacion | `20261215_erp_f2_operacion.sql`: pagadores, proforma AB-OP-F-02 por secciones, check-in con O.T., producción, cobros, compras, comprobantes, guardianía, tarifario/severidades/tiempos, correlativos OT/F001/B001 |
 | 20261215 | erp_f2_firmas · erp_f2_personal_inicial · erp_f2_grant_cliente_vehiculo | `20261215_erp_f2_complementos.sql` |
+| 20261215 | erp_legado · erp_legado_cargar_fix | `20261215_erp_legado.sql`: esquema `legado` (no expuesto) con el backup MySQL del sistema anterior; `legado_cargar` (solo ADMIN) y `legado_resumen` |
+| 20261215 | erp_f3_plan_real · erp_f3_cuenta_caja_yape | `20261215_erp_f3_plan_real.sql`: plan de cuentas real 2022-2026 con destinos 9x/79, `cuentas_contables`, `cuenta_caja`, motor con asientos de destino y plan del año nuevo automático, `cuentas_gasto` |
 
 Pendiente de pegar en el SQL Editor: `../pendiente/seguridad_parte_b.sql`
 (activa RLS en las tablas originales con reglas por rol, quita el acceso anónimo y borra `users.password`).
