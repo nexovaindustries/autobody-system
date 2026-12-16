@@ -13,6 +13,9 @@ Aplicadas (registro de Supabase, `supabase_migrations`):
 | 20261215224041 | erp_f1_montos_numeric | Montos de proformas a `numeric(14,2)` |
 | 20261215224414 | erp_f1_contabilidad | `20261215_erp_f1_contabilidad.sql`: plan de cuentas, períodos, asientos, motor `registrar_operacion`, `anular_asiento`, `cerrar_periodo`, `balance_comprobacion`, auditoría |
 | 20261215224635 | erp_f1_modulos | `20261215_erp_f1_modulos.sql`: compras, repuestos/inventario, comprobantes, caja, guardianía, encuestas, check-in, producción, personal (RLS por rol) |
+| 20261215 | erp_f2_estados_orden | Estados: pendiente aseguradora, aprobación cliente, en producción, pérdida total, anulado |
+| 20261215 | erp_f2_operacion | `20261215_erp_f2_operacion.sql`: pagadores, proforma AB-OP-F-02 por secciones, check-in con O.T., producción, cobros, compras, comprobantes, guardianía, tarifario/severidades/tiempos, correlativos OT/F001/B001 |
+| 20261215 | erp_f2_firmas · erp_f2_personal_inicial · erp_f2_grant_cliente_vehiculo | `20261215_erp_f2_complementos.sql` |
 
 Pendiente de pegar en el SQL Editor: `../pendiente/seguridad_parte_b.sql`
 (activa RLS en las tablas originales con reglas por rol, quita el acceso anónimo y borra `users.password`).

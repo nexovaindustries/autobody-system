@@ -1,0 +1,14 @@
+{
+  "name": "@autobody/mcp",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Servidor MCP del ERP Autobody: la IA opera el sistema hablando directo con Supabase, con los permisos del usuario (RLS + funciones).",
+  "bin": { "autobody-mcp": "index.mjs" },
+  "scripts": { "start": "node index.mjs" },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "@supabase/supabase-js": "^2.106.0",
+    "zod": "^3.23.8"
+  }
+}

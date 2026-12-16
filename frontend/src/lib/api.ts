@@ -45,6 +45,11 @@ const construirSeguimiento = (order: any) => {
   const ORDER_STATUS_LABELS: Record<string, string> = {
     RECIBIDO: 'Recibido',
     EN_EVALUACION: 'En Evaluación',
+    PENDIENTE_ASEGURADORA: 'Pendiente de aprobación de aseguradora',
+    APROBACION_CLIENTE: 'Aprobación del cliente',
+    EN_PRODUCCION: 'En Producción',
+    PERDIDA_TOTAL: 'Pérdida total',
+    ANULADO: 'Anulado',
     ESPERANDO_REPUESTOS: 'Esperando Repuestos',
     EN_PLANCHADO: 'En Planchado',
     EN_PINTURA: 'En Pintura',
@@ -55,6 +60,11 @@ const construirSeguimiento = (order: any) => {
   const ORDER_STATUS_TO_STAGE: Record<string, string> = {
     RECIBIDO: 'RECEPCION',
     EN_EVALUACION: 'RECEPCION',
+    PENDIENTE_ASEGURADORA: 'RECEPCION',
+    APROBACION_CLIENTE: 'RECEPCION',
+    EN_PRODUCCION: 'EN_REPARACION',
+    PERDIDA_TOTAL: 'COMPLETADO',
+    ANULADO: 'COMPLETADO',
     ESPERANDO_REPUESTOS: 'RECEPCION',
     EN_PLANCHADO: 'EN_REPARACION',
     EN_PINTURA: 'EN_REPARACION',

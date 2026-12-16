@@ -15,7 +15,9 @@ import { toast } from 'react-hot-toast';
 export default function QuotationsPage() {
   const rol = useAuthStore(st => st.user?.role);
   const comercial = puede(rol, ROLES_COMERCIALES);
-  const [showForm, setShowForm] = useState(false);
+  // ?checkin=<id> abre el formulario precargado desde un ingreso (Recepción)
+  const checkinParam = new URLSearchParams(window.location.hash.split('?')[1] || '').get('checkin');
+  const [showForm, setShowForm] = useState(!!checkinParam);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [printQuotation, setPrintQuotation] = useState<any>(null);
@@ -86,7 +88,7 @@ export default function QuotationsPage() {
             <p className="text-slate-500 text-sm">Selecciona zonas y configura los precios</p>
           </div>
         </div>
-        <QuotationForm onSuccess={(newQ: any) => { 
+        <QuotationForm checkinInicial={checkinParam} onSuccess={(newQ: any) => { 
           setShowForm(false); 
           refetch(); 
           if (newQ && newQ.id) {
@@ -136,7 +138,7 @@ export default function QuotationsPage() {
           <div key={q.id} className="card p-4">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className="font-mono text-brand-600 font-semibold">{q.numero}</p>
+                <p className="font-mono text-brand-600 font-semibold">{q.numero_ot ? `N° ${String(q.numero_ot).padStart(6, '0')}` : q.numero}<span className="text-slate-400 text-xs ml-1">{q.numero_ot ? q.numero : ''}</span></p>
                 <p className="text-slate-800 font-medium truncate">{q.cliente.nombre}</p>
                 <p className="text-xs text-slate-500">
                   <span className="font-mono text-slate-700">{q.vehiculo.placa}</span> · {q.vehiculo.marca} {q.vehiculo.modelo}
@@ -213,7 +215,7 @@ export default function QuotationsPage() {
               }) => (
                 <tr key={q.id} className="table-row">
                   <td className="px-4 py-3">
-                    <span className="font-mono text-brand-600 font-semibold">{q.numero}</span>
+                    <span className="font-mono text-brand-600 font-semibold">{(q as any).numero_ot ? `N° ${String((q as any).numero_ot).padStart(6, '0')}` : q.numero}</span>{(q as any).numero_ot && <span className="block text-[11px] text-slate-400 font-mono">{q.numero}</span>}
                   </td>
                   <td className="px-4 py-3 text-slate-700">{q.cliente.nombre}</td>
                   <td className="px-4 py-3">

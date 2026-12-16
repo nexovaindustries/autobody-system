@@ -1,786 +1,570 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
-import { Trash2, FileText, ChevronDown, ChevronUp, Camera, ImagePlus, X, Layers } from 'lucide-react';
-import { ASEGURADORAS, InterventionType, INTERVENTION_LABELS } from '@autobody/shared';
+import { Trash2, FileText, Camera, ImagePlus, X, Layers, Plus, AlertTriangle } from 'lucide-react';
+import { InterventionType } from '@autobody/shared';
 import { api } from '@/lib/api';
+import { supabase } from '@/lib/supabase';
 import VehicleDiagram from '../vehicle/VehicleDiagram';
 import HeavyVehicleDiagram from '../vehicle/HeavyVehicleDiagram';
 import ZonePanel from '../vehicle/ZonePanel';
 import { ZONE_BY_ID, ZONES_BY_VIEW, TIPOS_VEHICULO, TipoVehiculo, zonasDeLista } from '../vehicle/vehicleZonesConfig';
-import { Baremo, DEFAULT_BAREMO, horasPara, redondear2, NivelDanio, NIVELES_DANIO } from '@/lib/baremo';
-import { comprimirImagen, formatoKB, MAX_FOTOS } from '@/lib/imagenes';
-import { Moneda, simboloMoneda } from '@/lib/moneda';
+import { Baremo, DEFAULT_BAREMO, horasPara, redondear2, NivelDanio, categoriaDe, CATS_MECANICA, panosPara, OPCIONES_PANOS } from '@/lib/baremo';
+import { comprimirImagen, formatoKB } from '@/lib/imagenes';
+import { simboloMoneda } from '@/lib/moneda';
+import {
+  leerSetting, TIPOS_CLIENTE, SEVERIDADES, Tarifario, TARIFARIO_DEFECTO, Severidades, SEVERIDADES_DEFECTO, Tiempos, TIEMPOS_DEFECTO,
+} from '@/lib/db';
 import clsx from 'clsx';
 
-interface QuotationItem {
-  zonaId: string;
-  zonaLabel: string;
-  subcomponenteId: string;
-  subcomponenteLabel: string;
-  tipoIntervencion: InterventionType;
-  nivelDanio: NivelDanio;
+type Seccion = 'REPUESTO' | 'PLANCHADO' | 'PINTURA' | 'MECANICA';
+type TipoCliente = 'SEGURO' | 'RENTING' | 'MINERIA' | 'PARTICULAR';
+
+interface Linea {
+  key: string;
+  seccion: Seccion;
+  origen?: string;                // zonaId|subcomponenteId de la pieza que la generó
+  zonaId?: string; zonaLabel?: string; subcomponenteId?: string; subcomponenteLabel?: string;
+  tipoIntervencion?: InterventionType; nivelDanio?: NivelDanio;
   descripcion: string;
-  horasHombre: number | string;
-  costoManoObra: number | string;
-  costoMateriales: number | string;
+  cantidad?: number | string; medida?: string;
+  costo_unitario?: number | string; costo_alternativo?: number | string; usa_alternativo?: boolean;
+  horasHombre?: number | string; panos?: number | string; costoManoObra?: number | string;
 }
 
-interface SelectedSubcomponent {
-  zonaId: string;
-  subcomponenteId: string;
-  tipoIntervencion: InterventionType;
-}
+interface Pieza { zonaId: string; subcomponenteId: string; tipoIntervencion: InterventionType; nivel: NivelDanio }
+interface FotoLocal { id: string; blob: Blob; url: string; tipo: 'image/webp' | 'image/jpeg'; width: number; height: number; originalBytes: number; zonaId: string }
 
-interface FotoLocal {
-  id: string;
-  blob: Blob;
-  url: string;
-  tipo: 'image/webp' | 'image/jpeg';
-  width: number;
-  height: number;
-  originalBytes: number;
-  zonaId: string; // '' = vista general
-}
-
+const SECCIONES: { id: Seccion; titulo: string }[] = [
+  { id: 'REPUESTO', titulo: 'Repuestos' },
+  { id: 'PLANCHADO', titulo: 'Mano de obra planchado' },
+  { id: 'PINTURA', titulo: 'Mano de obra pintura' },
+  { id: 'MECANICA', titulo: 'Mano de obra mecánica y eléctrica' },
+];
+const MEDIDAS = ['Pza.', 'Jgo', 'Und', 'Mt.', 'Lt.', 'Gl.', 'Kit'];
 const IGV = 0.18;
+const n = (v: unknown) => Number(v) || 0;
+const nuevaKey = () => Math.random().toString(36).slice(2, 10);
 
-export default function QuotationForm({ onSuccess }: { onSuccess?: (data: unknown) => void }) {
+/** Total de una línea (misma regla que la función crear_proforma de la base). */
+export const totalLinea = (l: Linea) => {
+  switch (l.seccion) {
+    case 'REPUESTO': return redondear2((n(l.cantidad) || 1) * (l.usa_alternativo ? n(l.costo_alternativo) : n(l.costo_unitario)));
+    case 'PINTURA': return redondear2(n(l.panos) * n(l.costo_unitario));
+    default: return n(l.horasHombre) > 0 && n(l.costo_unitario) > 0 ? redondear2(n(l.horasHombre) * n(l.costo_unitario)) : redondear2(n(l.costoManoObra));
+  }
+};
+
+export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess?: (data: unknown) => void; checkinInicial?: string | null }) {
   const queryClient = useQueryClient();
-  const [activeZone, setActiveZone] = useState<string | null>(null);
-  const [selectedSubcomponents, setSelectedSubcomponents] = useState<SelectedSubcomponent[]>([]);
-  const [items, setItems] = useState<QuotationItem[]>([]);
-  const [showItemTable, setShowItemTable] = useState(true);
 
+  // ─── Configuración ───
+  const { data: cfg } = useQuery({
+    queryKey: ['cfg-proforma'],
+    queryFn: async () => ({
+      baremo: (await api.get('/settings/baremo')).data.data as Baremo,
+      tarifario: await leerSetting<Tarifario>('tarifario', TARIFARIO_DEFECTO),
+      severidades: await leerSetting<Severidades>('severidades', SEVERIDADES_DEFECTO),
+      tiempos: await leerSetting<Tiempos>('tiempos', TIEMPOS_DEFECTO),
+    }),
+    staleTime: 5 * 60 * 1000,
+  });
+  const baremo = cfg?.baremo ?? DEFAULT_BAREMO;
+  const tarifario = cfg?.tarifario ?? TARIFARIO_DEFECTO;
+  const severidades = cfg?.severidades ?? SEVERIDADES_DEFECTO;
+  const tiempos = cfg?.tiempos ?? TIEMPOS_DEFECTO;
+
+  const { data: pagadores = [] } = useQuery({
+    queryKey: ['pagadores'],
+    queryFn: async () => (await supabase.from('pagadores').select('id, nombre, tipo').eq('activo', true).order('nombre')).data ?? [],
+  });
+  const { data: ingresos = [] } = useQuery({
+    queryKey: ['ingresos-sin-proforma'],
+    queryFn: async () => (await supabase.from('vehicle_checkins')
+      .select('id, numero_ot, fecha, tipo_cliente, aseguradora, empresa_flota, severidad, contacto, kilometraje, cliente:customers(nombre, dni_ruc, telefono, email), vehiculo:vehicles(placa, marca, modelo, anio, color, tipo)')
+      .is('cotizacion_id', null).neq('indicador', 'ANULADO').order('fecha', { ascending: false }).limit(60)).data ?? [],
+  });
+
+  // ─── Cabecera ───
+  const [checkinId, setCheckinId] = useState<string>('');
+  const [numeroOt, setNumeroOt] = useState<number | null>(null);
   const [cliente, setCliente] = useState({ nombre: '', dni_ruc: '', telefono: '', email: '' });
   const [vehiculo, setVehiculo] = useState({ placa: '', marca: '', modelo: '', anio: '', color: '', kilometraje: '' });
   const [tipoVehiculo, setTipoVehiculo] = useState<TipoVehiculo>('LIVIANO');
-  const zonasLista = tipoVehiculo === 'LIVIANO' ? ZONES_BY_VIEW.extra : zonasDeLista(tipoVehiculo);
-  const gruposLista = [...new Set(zonasLista.map(z => (z as any).grupo || 'Otras zonas'))];
-  const zonasParaFotos = Object.values(ZONE_BY_ID).filter(z => (z.vehiculo ?? 'LIVIANO') === tipoVehiculo);
-  const cambiarTipoVehiculo = (t: TipoVehiculo) => {
-    if (t === tipoVehiculo) return;
-    if (items.length > 0 && !window.confirm('Ya hay piezas marcadas. ¿Cambiar el tipo de vehículo? Las piezas marcadas se mantienen.')) return;
-    setTipoVehiculo(t);
-    setActiveZone(null);
+  const [tipoCliente, setTipoCliente] = useState<TipoCliente>('PARTICULAR');
+  const [aseguradora, setAseguradora] = useState('Particular');
+  const [empresaFlota, setEmpresaFlota] = useState('');
+  const [contacto, setContacto] = useState('');
+  const [siniestro, setSiniestro] = useState('');
+  const [severidad, setSeveridad] = useState<'LEVE' | 'MEDIO' | 'FUERTE'>('LEVE');
+  const [moneda, setMoneda] = useState<'PEN' | 'USD'>('PEN');
+  const [tipoCambio, setTipoCambio] = useState('');
+  const [tarifaPano, setTarifaPano] = useState<number | string>(TARIFARIO_DEFECTO.PARTICULAR.pano);
+  const [tarifaHora, setTarifaHora] = useState<number | string>(TARIFARIO_DEFECTO.PARTICULAR.hora);
+  const [origenRep, setOrigenRep] = useState<'NINGUNO' | 'LIMA' | 'IMPORTACION'>('NINGUNO');
+  const [diasRep, setDiasRep] = useState<number | string>(0);
+  const [diasMec, setDiasMec] = useState<number | string>(TIEMPOS_DEFECTO.MECANICO);
+  const [diasTrabajo, setDiasTrabajo] = useState<number | string>('');
+  const [notas, setNotas] = useState('');
+  const [validez, setValidez] = useState(15);
+
+  // ─── Piezas del diagrama → líneas ───
+  const [activeZone, setActiveZone] = useState<string | null>(null);
+  const [piezas, setPiezas] = useState<Pieza[]>([]);
+  const [lineas, setLineas] = useState<Linea[]>([]);
+
+  // Tarifas y moneda según el tipo de cliente
+  const aplicarTarifa = (t: TipoCliente) => {
+    const tf = tarifario[t] ?? TARIFARIO_DEFECTO[t];
+    setMoneda(tf.moneda); setTarifaPano(tf.pano); setTarifaHora(tf.hora);
+    setLineas(prev => prev.map(l =>
+      l.seccion === 'PINTURA' ? { ...l, costo_unitario: tf.pano }
+        : (l.seccion === 'PLANCHADO' || l.seccion === 'MECANICA') && n(l.horasHombre) > 0 ? { ...l, costo_unitario: tf.hora } : l));
   };
-  const [meta, setMeta] = useState({
-    aseguradora: 'Particular',
-    numeroSiniestro: '',
-    tiempoEstimadoDias: 5,
-    notas: '',
-    validezDias: 15,
-  });
+  useEffect(() => { if (cfg) aplicarTarifa(tipoCliente); }, [cfg]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ─── Baremo de horas hombre (editable por el administrador en "Baremo HH") ───
-  const { data: baremoRes } = useQuery<{ success: boolean; data: Baremo }>({
-    queryKey: ['baremo'],
-    queryFn: () => api.get('/settings/baremo').then(r => r.data),
-    staleTime: 5 * 60 * 1000,
-  });
-  const baremo = baremoRes?.data ?? DEFAULT_BAREMO;
-
-  // ─── Moneda: el valor hora del baremo está en soles; en dólares se convierte con el tipo de cambio ───
-  const [moneda, setMoneda] = useState<Moneda>('PEN');
-  const [tipoCambio, setTipoCambio] = useState<string>('');
-  const simbolo = simboloMoneda(moneda);
-
-  const [valorHora, setValorHora] = useState<number | string>(DEFAULT_BAREMO.valorHora);
-  const [valorHoraTocado, setValorHoraTocado] = useState(false);
-  useEffect(() => {
-    if (baremoRes?.data && !valorHoraTocado && moneda === 'PEN') setValorHora(baremoRes.data.valorHora);
-  }, [baremoRes, valorHoraTocado, moneda]);
-
-  const manoObra = (horas: number | string, vh: number | string = valorHora) =>
-    redondear2((Number(horas) || 0) * (Number(vh) || 0));
-  const totalHoras = redondear2(items.reduce((acc, i) => acc + (Number(i.horasHombre) || 0), 0));
-
-  const cambiarValorHora = (v: string) => {
-    setValorHora(v);
-    setValorHoraTocado(true);
-    setItems(prev => prev.map(i => ({ ...i, costoManoObra: manoObra(i.horasHombre, v) })));
+  const cambiarTipoCliente = (t: TipoCliente) => {
+    setTipoCliente(t);
+    setAseguradora(t === 'PARTICULAR' ? 'Particular' : '');
+    aplicarTarifa(t);
   };
 
-  // Cambio de moneda: convierte valor hora y materiales con el tipo de cambio
-  const cambiarMoneda = (nueva: Moneda) => {
-    if (nueva === moneda) return;
-    const tc = Number(tipoCambio);
-    if (!(tc > 0)) {
-      toast.error('Primero ingresa el tipo de cambio (soles por dólar)');
+  // Precarga desde un ingreso (check-in)
+  const usarIngreso = (id: string) => {
+    setCheckinId(id);
+    const ck: any = ingresos.find((x: any) => x.id === id);
+    if (!ck) { setNumeroOt(null); return; }
+    setNumeroOt(ck.numero_ot);
+    setCliente({ nombre: ck.cliente?.nombre ?? '', dni_ruc: ck.cliente?.dni_ruc ?? '', telefono: ck.cliente?.telefono ?? '', email: ck.cliente?.email ?? '' });
+    setVehiculo({ placa: ck.vehiculo?.placa ?? '', marca: ck.vehiculo?.marca ?? '', modelo: ck.vehiculo?.modelo ?? '',
+      anio: ck.vehiculo?.anio ? String(ck.vehiculo.anio) : '', color: ck.vehiculo?.color ?? '', kilometraje: ck.kilometraje ? String(ck.kilometraje) : '' });
+    setTipoVehiculo((ck.vehiculo?.tipo as TipoVehiculo) || 'LIVIANO');
+    if (ck.tipo_cliente) { setTipoCliente(ck.tipo_cliente); aplicarTarifa(ck.tipo_cliente); }
+    setAseguradora(ck.aseguradora || (ck.tipo_cliente === 'PARTICULAR' ? 'Particular' : ''));
+    setEmpresaFlota(ck.empresa_flota ?? ''); setContacto(ck.contacto ?? '');
+    if (ck.severidad) setSeveridad(ck.severidad);
+  };
+  useEffect(() => { if (checkinInicial && ingresos.length) usarIngreso(checkinInicial); }, [checkinInicial, ingresos.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const generarLineas = (pz: Pieza, previas: Linea[]): Linea[] => {
+    const zona = ZONE_BY_ID[pz.zonaId];
+    const sub = zona.subcomponents.find(s => s.id === pz.subcomponenteId)!;
+    const nombre = `${sub.label} — ${zona.label}`;
+    const base = { origen: `${pz.zonaId}|${pz.subcomponenteId}`, zonaId: pz.zonaId, zonaLabel: zona.label, subcomponenteId: sub.id,
+      subcomponenteLabel: sub.label, tipoIntervencion: pz.tipoIntervencion, nivelDanio: pz.nivel };
+    const mecanica = CATS_MECANICA.has(categoriaDe(sub.id));
+    const secMO: Seccion = mecanica ? 'MECANICA' : 'PLANCHADO';
+    const horas = (tipo: InterventionType) => horasPara(baremo, sub.id, tipo, pz.nivel);
+    const panos = panosPara(sub.id, pz.nivel === 'PERDIDA' ? 'FUERTE' : pz.nivel);
+    const repuestoPrevio = previas.find(l => l.origen === base.origen && l.seccion === 'REPUESTO');
+    const out: Linea[] = [];
+    const mo = (descripcion: string, h: number): Linea => ({ key: nuevaKey(), ...base, seccion: secMO, descripcion, horasHombre: h, costo_unitario: tarifaHora });
+    const pint = (descripcion: string): Linea => ({ key: nuevaKey(), ...base, seccion: 'PINTURA', descripcion, panos, costo_unitario: tarifaPano });
+    switch (pz.tipoIntervencion) {
+      case 'REEMPLAZO':
+        out.push({ key: nuevaKey(), ...base, seccion: 'REPUESTO', descripcion: nombre, cantidad: repuestoPrevio?.cantidad ?? 1,
+          medida: repuestoPrevio?.medida ?? 'Pza.', costo_unitario: repuestoPrevio?.costo_unitario ?? '',
+          costo_alternativo: repuestoPrevio?.costo_alternativo ?? '', usa_alternativo: repuestoPrevio?.usa_alternativo ?? false });
+        out.push(mo(`Desmontaje y cambio de ${nombre}`, horas('REEMPLAZO')));
+        if (panos > 0) out.push(pint(`Pintar ${nombre}`));
+        break;
+      case 'PLANCHADO': out.push(mo(`Planchar ${nombre}`, horas('PLANCHADO'))); break;
+      case 'MASILLA_Y_PINTURA':
+        out.push(mo(`Masillar y preparar ${nombre}`, Math.max(0.5, redondear2(horas('MASILLA_Y_PINTURA') - horas('PINTURA_SOLAMENTE')))));
+        if (panos > 0) out.push(pint(`Pintar ${nombre}`));
+        break;
+      case 'PINTURA_SOLAMENTE': if (panos > 0) out.push(pint(`Pintar ${nombre}`)); else out.push(mo(`Pintar ${nombre}`, horas('PINTURA_SOLAMENTE'))); break;
+      case 'REPARACION': out.push(mo(`Reparar ${nombre}`, horas('REPARACION'))); break;
+      default: out.push({ ...mo(`${pz.tipoIntervencion === 'LIMPIEZA_DETAILING' ? 'Limpieza de' : 'Revisión / diagnóstico de'} ${nombre}`, horas(pz.tipoIntervencion)), seccion: 'MECANICA' });
+    }
+    return out;
+  };
+
+  const togglePieza = (zonaId: string, subcomponenteId: string, tipo: InterventionType, nivel: NivelDanio = 'MODERADO') => {
+    const origen = `${zonaId}|${subcomponenteId}`;
+    const existe = piezas.find(p => p.zonaId === zonaId && p.subcomponenteId === subcomponenteId);
+    if (existe && existe.tipoIntervencion === tipo) {
+      setPiezas(prev => prev.filter(p => p !== existe));
+      setLineas(prev => prev.filter(l => l.origen !== origen));
       return;
     }
-    const convertir = (n: number | string) => {
-      const v = Number(n) || 0;
-      return redondear2(nueva === 'USD' ? v / tc : v * tc);
-    };
-    const nuevoVH = convertir(valorHora);
-    setMoneda(nueva);
-    setValorHora(nuevoVH);
-    setItems(prev => prev.map(i => ({
-      ...i,
-      costoManoObra: manoObra(i.horasHombre, nuevoVH),
-      costoMateriales: i.costoMateriales === '' ? '' : convertir(i.costoMateriales),
-    })));
+    const pz: Pieza = { zonaId, subcomponenteId, tipoIntervencion: nivel === 'PERDIDA' ? 'REEMPLAZO' : tipo, nivel: existe?.nivel ?? nivel };
+    setPiezas(prev => existe ? prev.map(p => p === existe ? pz : p) : [...prev, pz]);
+    setLineas(prev => [...prev.filter(l => l.origen !== origen), ...generarLineas(pz, prev)]);
   };
 
-  const subtotal = items.reduce((acc, i) => acc + (Number(i.costoManoObra) || 0) + (Number(i.costoMateriales) || 0), 0);
-  const igv = subtotal * IGV;
-  const total = subtotal + igv;
+  const cambiarNivelPieza = (origen: string, nivel: NivelDanio) => {
+    const pz = piezas.find(p => `${p.zonaId}|${p.subcomponenteId}` === origen);
+    if (!pz) return;
+    const nueva: Pieza = { ...pz, nivel, tipoIntervencion: nivel === 'PERDIDA' ? 'REEMPLAZO' : pz.tipoIntervencion };
+    setPiezas(prev => prev.map(p => p === pz ? nueva : p));
+    setLineas(prev => [...prev.filter(l => l.origen !== origen), ...generarLineas(nueva, prev)]);
+  };
 
-  // ─── Fotos ───
+  const editarLinea = (key: string, cambios: Partial<Linea>) => setLineas(prev => prev.map(l => l.key === key ? { ...l, ...cambios } : l));
+  const quitarLinea = (key: string) => setLineas(prev => prev.filter(l => l.key !== key));
+  const agregarLinea = (seccion: Seccion) => setLineas(prev => [...prev, {
+    key: nuevaKey(), seccion, descripcion: '',
+    ...(seccion === 'REPUESTO' ? { cantidad: 1, medida: 'Pza.', costo_unitario: '' } : {}),
+    ...(seccion === 'PINTURA' ? { panos: 1, costo_unitario: tarifaPano } : {}),
+    ...(seccion === 'PLANCHADO' || seccion === 'MECANICA' ? { horasHombre: 1, costo_unitario: tarifaHora } : {}),
+  }]);
+
+  // ─── Totales y tiempos ───
+  const porSeccion = (s: Seccion) => lineas.filter(l => l.seccion === s);
+  const subSeccion = (s: Seccion) => redondear2(porSeccion(s).reduce((a, l) => a + totalLinea(l), 0));
+  const valorVenta = redondear2(SECCIONES.reduce((a, s) => a + subSeccion(s.id), 0));
+  const igv = redondear2(valorVenta * IGV);
+  const total = redondear2(valorVenta + igv);
+  const totalPanos = porSeccion('PINTURA').reduce((a, l) => a + n(l.panos), 0);
+  const totalHoras = lineas.reduce((a, l) => a + n(l.horasHombre), 0);
+  const tope = tarifario.tope_panos_liviano ?? 8;
+  const hayMecanica = porSeccion('MECANICA').length > 0;
+  const diasTrabajoSugerido = Math.max(1, Math.ceil((totalHoras + totalPanos * 3) / 8));
+  const diasTrabajoEf = diasTrabajo === '' ? diasTrabajoSugerido : n(diasTrabajo);
+  const fechaEntrega = useMemo(() => {
+    const d = new Date(); d.setDate(d.getDate() + n(diasRep) + diasTrabajoEf + (hayMecanica ? n(diasMec) : 0));
+    return d.toLocaleDateString('es-PE', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
+  }, [diasRep, diasTrabajoEf, hayMecanica, diasMec]);
+  const simbolo = simboloMoneda(moneda);
+
+  const cambiarOrigenRep = (o: typeof origenRep) => {
+    setOrigenRep(o);
+    setDiasRep(o === 'LIMA' ? tiempos.LIMA : o === 'IMPORTACION' ? tiempos.IMPORTACION : 0);
+  };
+
+  // ─── Fotos (límite según severidad) ───
+  const maxFotos = severidades[severidad]?.fotos ?? 20;
   const [fotos, setFotos] = useState<FotoLocal[]>([]);
   const [procesando, setProcesando] = useState(0);
   const inputCamara = useRef<HTMLInputElement>(null);
   const inputGaleria = useRef<HTMLInputElement>(null);
-  useEffect(() => () => fotos.forEach(f => URL.revokeObjectURL(f.url)), []); // eslint-disable-line react-hooks/exhaustive-deps
-
   const agregarFotos = async (files: FileList | null) => {
     if (!files?.length) return;
-    const lista = Array.from(files).filter(f => f.type.startsWith('image/'));
-    const espacio = MAX_FOTOS - fotos.length;
-    if (espacio <= 0) { toast.error(`Máximo ${MAX_FOTOS} fotos por proforma`); return; }
-    if (lista.length > espacio) toast(`Solo se agregan ${espacio} foto(s): máximo ${MAX_FOTOS} por proforma`);
-    const aProcesar = lista.slice(0, espacio);
-    setProcesando(n => n + aProcesar.length);
-    for (const file of aProcesar) {
+    const espacio = maxFotos - fotos.length;
+    if (espacio <= 0) { toast.error(`Máximo ${maxFotos} fotos para severidad ${severidad.toLowerCase()}`); return; }
+    const lista = Array.from(files).filter(f => f.type.startsWith('image/')).slice(0, espacio);
+    setProcesando(x => x + lista.length);
+    for (const file of lista) {
       try {
         const c = await comprimirImagen(file);
-        setFotos(prev => [...prev, {
-          id: crypto.randomUUID(),
-          blob: c.blob,
-          url: URL.createObjectURL(c.blob),
-          tipo: c.tipo,
-          width: c.width,
-          height: c.height,
-          originalBytes: file.size,
-          zonaId: activeZone ?? '',
-        }]);
-      } catch {
-        toast.error(`No se pudo procesar ${file.name}`);
-      } finally {
-        setProcesando(n => n - 1);
-      }
+        setFotos(prev => [...prev, { id: nuevaKey(), blob: c.blob, url: URL.createObjectURL(c.blob), tipo: c.tipo, width: c.width, height: c.height, originalBytes: file.size, zonaId: activeZone ?? '' }]);
+      } catch { toast.error(`No se pudo procesar ${file.name}`); }
+      finally { setProcesando(x => x - 1); }
     }
   };
 
-  const quitarFoto = (id: string) => setFotos(prev => {
-    const f = prev.find(x => x.id === id);
-    if (f) URL.revokeObjectURL(f.url);
-    return prev.filter(x => x.id !== id);
-  });
-
-  const pesoFotos = fotos.reduce((a, f) => a + f.blob.size, 0);
-  const pesoOriginal = fotos.reduce((a, f) => a + f.originalBytes, 0);
-
+  // ─── Guardar ───
   const mutation = useMutation({
     mutationFn: (data: unknown) => api.post('/quotations', data).then(r => r.data),
     onSuccess: (data) => {
-      toast.success(`Proforma ${data.data.numero} creada exitosamente`);
-      if (data.data.fotosFallidas > 0) {
-        toast.error(`${data.data.fotosFallidas} foto(s) no se pudieron subir`);
-      }
+      toast.success(`Proforma ${data.data.numero} creada`);
+      if (data.data.fotosFallidas > 0) toast.error(`${data.data.fotosFallidas} foto(s) no se pudieron subir`);
       queryClient.invalidateQueries({ queryKey: ['quotations'] });
+      queryClient.invalidateQueries({ queryKey: ['ingresos-sin-proforma'] });
       onSuccess?.(data.data);
     },
     onError: (err: any) => toast.error(err?.response?.data?.error || err?.message || 'Error al crear la proforma'),
   });
 
-  const handleZoneClick = (zoneId: string) => {
-    setActiveZone(prev => prev === zoneId ? null : zoneId);
-  };
-
-  const handleToggleSubcomponent = (zonaId: string, subcomponenteId: string, tipo: InterventionType, nivel: NivelDanio = 'MODERADO') => {
-    const existing = selectedSubcomponents.find(
-      s => s.zonaId === zonaId && s.subcomponenteId === subcomponenteId
-    );
-
-    if (existing) {
-      if (existing.tipoIntervencion !== tipo) {
-        // Otro tipo de trabajo sobre la misma pieza: se actualiza en lugar de quitarla
-        setSelectedSubcomponents(prev => prev.map(
-          s => s.zonaId === zonaId && s.subcomponenteId === subcomponenteId
-            ? { ...s, tipoIntervencion: tipo }
-            : s
-        ));
-        setItems(prev => prev.map(i => {
-          if (!(i.zonaId === zonaId && i.subcomponenteId === subcomponenteId)) return i;
-          const horas = horasPara(baremo, subcomponenteId, tipo, i.nivelDanio);
-          return { ...i, tipoIntervencion: tipo, horasHombre: horas, costoManoObra: manoObra(horas) };
-        }));
-      } else {
-        setSelectedSubcomponents(prev => prev.filter(
-          s => !(s.zonaId === zonaId && s.subcomponenteId === subcomponenteId)
-        ));
-        setItems(prev => prev.filter(
-          i => !(i.zonaId === zonaId && i.subcomponenteId === subcomponenteId)
-        ));
-      }
-    } else {
-      const zone = ZONE_BY_ID[zonaId];
-      const sub = zone.subcomponents.find(s => s.id === subcomponenteId)!;
-      const tipoFinal: InterventionType = nivel === 'PERDIDA' ? 'REEMPLAZO' : tipo;
-      const horas = horasPara(baremo, subcomponenteId, tipoFinal, nivel);
-      setSelectedSubcomponents(prev => [...prev, { zonaId, subcomponenteId, tipoIntervencion: tipoFinal }]);
-      setItems(prev => [...prev, {
-        zonaId,
-        zonaLabel: zone.label,
-        subcomponenteId,
-        subcomponenteLabel: sub.label,
-        tipoIntervencion: tipoFinal,
-        nivelDanio: nivel,
-        descripcion: '',
-        horasHombre: horas,
-        costoManoObra: manoObra(horas),
-        costoMateriales: '',
-      }]);
-    }
-  };
-
-  const updateItem = (idx: number, field: keyof QuotationItem, value: string | number) => {
-    const item = items[idx];
-    let tipoNuevo: InterventionType | null = null;
-
-    setItems(prev => prev.map((it, i) => {
-      if (i !== idx) return it;
-      if (field === 'tipoIntervencion') {
-        const tipo = value as InterventionType;
-        tipoNuevo = tipo;
-        const horas = horasPara(baremo, it.subcomponenteId, tipo, it.nivelDanio);
-        return { ...it, tipoIntervencion: tipo, horasHombre: horas, costoManoObra: manoObra(horas) };
-      }
-      if (field === 'nivelDanio') {
-        const nivel = value as NivelDanio;
-        // Pérdida total: la pieza no se repara, se reemplaza
-        const tipo: InterventionType = nivel === 'PERDIDA' ? 'REEMPLAZO' : it.tipoIntervencion;
-        if (tipo !== it.tipoIntervencion) tipoNuevo = tipo;
-        const horas = horasPara(baremo, it.subcomponenteId, tipo, nivel);
-        return { ...it, nivelDanio: nivel, tipoIntervencion: tipo, horasHombre: horas, costoManoObra: manoObra(horas) };
-      }
-      if (field === 'horasHombre') {
-        return { ...it, horasHombre: value, costoManoObra: manoObra(value) };
-      }
-      return { ...it, [field]: value };
-    }));
-
-    // mantener el diagrama/panel en sincronía con el tipo de trabajo
-    const tipoCalculado = field === 'tipoIntervencion'
-      ? (value as InterventionType)
-      : field === 'nivelDanio' && value === 'PERDIDA' ? 'REEMPLAZO' as InterventionType : tipoNuevo;
-    if (tipoCalculado && item) {
-      setSelectedSubcomponents(prev => prev.map(s =>
-        s.zonaId === item.zonaId && s.subcomponenteId === item.subcomponenteId
-          ? { ...s, tipoIntervencion: tipoCalculado }
-          : s
-      ));
-    }
-  };
-
-  const removeItem = (idx: number) => {
-    const item = items[idx];
-    setItems(prev => prev.filter((_, i) => i !== idx));
-    setSelectedSubcomponents(prev => prev.filter(
-      s => !(s.zonaId === item.zonaId && s.subcomponenteId === item.subcomponenteId)
-    ));
-  };
-
-  const handleSubmit = (e: React.FormEvent) => {
+  const guardar = (e: React.FormEvent) => {
     e.preventDefault();
-    if (items.length === 0) { toast.error('Agrega al menos un ítem a la proforma'); return; }
-    if (!cliente.nombre || !cliente.telefono) { toast.error('Nombre y teléfono del cliente son obligatorios'); return; }
-    if (!vehiculo.placa || !vehiculo.marca || !vehiculo.modelo) { toast.error('Placa, marca y modelo son obligatorios'); return; }
-    if (moneda === 'USD' && !(Number(tipoCambio) > 0)) { toast.error('Ingresa el tipo de cambio para cotizar en dólares'); return; }
-    if (procesando > 0) { toast.error('Espera a que terminen de procesarse las fotos'); return; }
-
+    if (!lineas.length) return toast.error('Agrega al menos una línea a la proforma');
+    if (!cliente.nombre) return toast.error('Falta el nombre del cliente');
+    if (!vehiculo.placa || !vehiculo.marca || !vehiculo.modelo) return toast.error('Placa, marca y modelo son obligatorios');
+    if (tipoCliente !== 'PARTICULAR' && !aseguradora) return toast.error('Elige la aseguradora / empresa que paga');
+    if (lineas.some(l => !l.descripcion.trim())) return toast.error('Hay líneas sin detalle');
+    if (procesando > 0) return toast.error('Espera a que terminen de procesarse las fotos');
     mutation.mutate({
-      cliente: {
-        nombre: cliente.nombre,
-        dni_ruc: cliente.dni_ruc || undefined,
-        telefono: cliente.telefono,
-        email: cliente.email || undefined,
-      },
-      vehiculo: {
-        placa: vehiculo.placa,
-        marca: vehiculo.marca,
-        modelo: vehiculo.modelo,
-        anio: vehiculo.anio ? Number(vehiculo.anio) : undefined,
-        color: vehiculo.color || undefined,
-        kilometraje: vehiculo.kilometraje ? Number(vehiculo.kilometraje) : undefined,
-        tipo: tipoVehiculo,
-      },
-      aseguradora: meta.aseguradora,
-      numeroSiniestro: meta.numeroSiniestro || undefined,
-      items: items.map(i => ({
-        zonaId: i.zonaId,
-        zonaLabel: i.zonaLabel,
-        subcomponenteId: i.subcomponenteId,
-        subcomponenteLabel: i.subcomponenteLabel,
-        tipoIntervencion: i.tipoIntervencion,
-        nivelDanio: i.nivelDanio,
-        descripcion: i.descripcion || undefined,
-        horasHombre: Number(i.horasHombre) || 0,
-        costoManoObra: Number(i.costoManoObra) || 0,
-        costoMateriales: Number(i.costoMateriales) || 0,
+      checkin_id: checkinId || undefined, numero_ot: numeroOt ?? undefined,
+      cliente, vehiculo: { ...vehiculo, tipo: tipoVehiculo },
+      tipo_cliente: tipoCliente, aseguradora: aseguradora || 'Particular', empresa_flota: empresaFlota || undefined,
+      contacto: contacto || undefined, numeroSiniestro: siniestro || undefined, severidad,
+      moneda, tipoCambio: n(tipoCambio) > 0 ? n(tipoCambio) : undefined,
+      tarifa_pano: n(tarifaPano), tarifa_hora: n(tarifaHora), valorHora: n(tarifaHora),
+      origen_repuestos: origenRep, dias_repuestos: n(diasRep), dias_mecanico: hayMecanica ? n(diasMec) : 0, dias_trabajo: diasTrabajoEf,
+      notas: notas || undefined, validezDias: validez,
+      items: lineas.map(l => ({
+        seccion: l.seccion, descripcion: l.descripcion.trim(), zonaId: l.zonaId, zonaLabel: l.zonaLabel,
+        subcomponenteId: l.subcomponenteId, subcomponenteLabel: l.subcomponenteLabel, tipoIntervencion: l.tipoIntervencion, nivelDanio: l.nivelDanio,
+        cantidad: l.seccion === 'REPUESTO' ? n(l.cantidad) || 1 : undefined, medida: l.medida,
+        costo_unitario: n(l.costo_unitario), costo_alternativo: n(l.costo_alternativo) || undefined, usa_alternativo: !!l.usa_alternativo,
+        horasHombre: n(l.horasHombre), panos: l.seccion === 'PINTURA' ? n(l.panos) : undefined, costoManoObra: n(l.costoManoObra),
       })),
-      tiempoEstimadoDias: meta.tiempoEstimadoDias,
-      notas: meta.notas || undefined,
-      validezDias: meta.validezDias,
-      valorHora: Number(valorHora) || 0,
-      moneda,
-      tipoCambio: Number(tipoCambio) > 0 ? Number(tipoCambio) : undefined,
-      fotos: fotos.map(f => ({
-        blob: f.blob,
-        tipo: f.tipo,
-        width: f.width,
-        height: f.height,
-        zonaId: f.zonaId || null,
-        zonaLabel: f.zonaId ? ZONE_BY_ID[f.zonaId]?.label ?? null : 'Vista general',
-      })),
+      fotos: fotos.map(f => ({ blob: f.blob, tipo: f.tipo, width: f.width, height: f.height, zonaId: f.zonaId || null,
+        zonaLabel: f.zonaId ? ZONE_BY_ID[f.zonaId]?.label ?? null : 'Vista general' })),
     });
   };
 
-  const selectedZoneIds = [...new Set(selectedSubcomponents.map(s => s.zonaId))];
-  const cuentaPorZona = (zonaId: string) => selectedSubcomponents.filter(s => s.zonaId === zonaId).length;
+  const selected = piezas.map(p => ({ zonaId: p.zonaId, subcomponenteId: p.subcomponenteId, tipoIntervencion: p.tipoIntervencion }));
+  const selectedZoneIds = [...new Set(piezas.map(p => p.zonaId))];
+  const zonasLista = tipoVehiculo === 'LIVIANO' ? ZONES_BY_VIEW.extra : zonasDeLista(tipoVehiculo);
+  const gruposLista = [...new Set(zonasLista.map(z => (z as any).grupo || 'Otras zonas'))];
+  const pagadoresTipo = pagadores.filter((p: any) => tipoCliente === 'PARTICULAR' ? false : tipoCliente === 'MINERIA' ? ['MINERIA', 'EMPRESA'].includes(p.tipo) : p.tipo === tipoCliente);
+  const inputCls = 'bg-surface-800 border border-surface-700 rounded px-2 py-1.5 text-xs min-h-[40px] w-full';
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-6">
-      {/* Client + Vehicle */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="card p-4">
-          <h3 className="font-semibold text-slate-800 mb-4 text-sm uppercase tracking-wider flex items-center gap-2">
-            <span className="w-6 h-6 bg-brand-500 text-white rounded-full flex items-center justify-center text-xs">1</span>
-            Datos del Cliente
-          </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="sm:col-span-2">
-              <label className="label">Nombre completo / Razón social *</label>
-              <input className="input" value={cliente.nombre} onChange={e => setCliente(p => ({ ...p, nombre: e.target.value }))} placeholder="Juan García López" required />
-            </div>
-            <div>
-              <label className="label">DNI / RUC</label>
-              <input className="input" inputMode="numeric" value={cliente.dni_ruc} onChange={e => setCliente(p => ({ ...p, dni_ruc: e.target.value.replace(/[^0-9]/g, '') }))} placeholder="12345678" maxLength={11} />
-            </div>
-            <div>
-              <label className="label">Teléfono *</label>
-              <input className="input" inputMode="tel" value={cliente.telefono} onChange={e => setCliente(p => ({ ...p, telefono: e.target.value }))} placeholder="987 654 321" required />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="label">Email</label>
-              <input className="input" type="email" value={cliente.email} onChange={e => setCliente(p => ({ ...p, email: e.target.value }))} placeholder="correo@ejemplo.com" />
-            </div>
-          </div>
-        </div>
-
-        <div className="card p-4">
-          <h3 className="font-semibold text-slate-800 mb-4 text-sm uppercase tracking-wider flex items-center gap-2">
-            <span className="w-6 h-6 bg-brand-500 text-white rounded-full flex items-center justify-center text-xs">2</span>
-            Datos del Vehículo
-          </h3>
-          <div className="mb-3">
-            <span className="label">Tipo de vehículo *</span>
-            <div className="grid grid-cols-3 rounded-lg border border-surface-700 overflow-hidden">
-              {TIPOS_VEHICULO.map(t => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => cambiarTipoVehiculo(t.id)}
-                  className={clsx('min-h-[44px] text-xs sm:text-sm font-semibold px-2', tipoVehiculo === t.id ? 'bg-brand-500 text-white' : 'bg-white text-slate-600')}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="label">Placa *</label>
-              <input className="input font-mono uppercase" value={vehiculo.placa} onChange={e => setVehiculo(p => ({ ...p, placa: e.target.value.toUpperCase() }))} placeholder="ABC-123" required />
-            </div>
-            <div>
-              <label className="label">Color</label>
-              <input className="input" value={vehiculo.color} onChange={e => setVehiculo(p => ({ ...p, color: e.target.value }))} placeholder="Blanco Perla" />
-            </div>
-            <div>
-              <label className="label">Marca *</label>
-              <input className="input" value={vehiculo.marca} onChange={e => setVehiculo(p => ({ ...p, marca: e.target.value }))} placeholder={tipoVehiculo === 'LIVIANO' ? 'Toyota' : 'Volvo / Scania'} required />
-            </div>
-            <div>
-              <label className="label">Modelo *</label>
-              <input className="input" value={vehiculo.modelo} onChange={e => setVehiculo(p => ({ ...p, modelo: e.target.value }))} placeholder={tipoVehiculo === 'BUS' ? 'K410 / O500' : tipoVehiculo === 'TRACTO' ? 'FH 460 / Actros' : 'Corolla / Hilux'} required />
-            </div>
-            <div>
-              <label className="label">Año</label>
-              <input className="input" type="number" inputMode="numeric" value={vehiculo.anio} onChange={e => setVehiculo(p => ({ ...p, anio: e.target.value }))} placeholder="2020" min="1950" max="2030" />
-            </div>
-            <div>
-              <label className="label">Kilometraje</label>
-              <input className="input" type="number" inputMode="numeric" value={vehiculo.kilometraje} onChange={e => setVehiculo(p => ({ ...p, kilometraje: e.target.value }))} placeholder="45000" />
-            </div>
-            <div>
-              <label className="label">Aseguradora *</label>
-              <select className="select" value={meta.aseguradora} onChange={e => setMeta(p => ({ ...p, aseguradora: e.target.value }))}>
-                {ASEGURADORAS.map(a => <option key={a} value={a}>{a}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="label">N° Siniestro / Expediente</label>
-              <input className="input" value={meta.numeroSiniestro} onChange={e => setMeta(p => ({ ...p, numeroSiniestro: e.target.value }))} placeholder="SIN-2025-XXXX" />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Vehicle Selector */}
+    <form onSubmit={guardar} className="flex flex-col gap-5">
+      {/* 1. Ingreso / cliente / vehículo */}
       <div className="card p-4">
-        <h3 className="font-semibold text-slate-800 mb-4 text-sm uppercase tracking-wider flex items-center gap-2">
-          <span className="w-6 h-6 bg-brand-500 text-white rounded-full flex items-center justify-center text-xs">3</span>
-          Selector de Zonas y Daños
-          {selectedSubcomponents.length > 0 && (
-            <span className="ml-auto badge bg-brand-500/20 text-brand-700 border border-brand-500/30">
-              {selectedSubcomponents.length} pieza{selectedSubcomponents.length !== 1 ? 's' : ''} seleccionada{selectedSubcomponents.length !== 1 ? 's' : ''}
-            </span>
-          )}
-        </h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="flex flex-col gap-4">
-            {tipoVehiculo === 'LIVIANO' && (
-              <VehicleDiagram
-                selectedZones={selectedZoneIds}
-                onZoneClick={handleZoneClick}
-                activeZone={activeZone ?? undefined}
-                selectedSubcomponents={selectedSubcomponents}
-              />
-            )}
-            {tipoVehiculo !== 'LIVIANO' && (
-              <HeavyVehicleDiagram
-                key={tipoVehiculo}
-                tipo={tipoVehiculo}
-                selectedZones={selectedZoneIds}
-                onZoneClick={handleZoneClick}
-                activeZone={activeZone}
-                selectedSubcomponents={selectedSubcomponents}
-              />
-            )}
-            {/* Zonas de lista (sin dibujo): las "otras zonas" del liviano o todas las del pesado */}
-            {gruposLista.map(grupo => (
-            <div key={grupo}>
-              <p className="label flex items-center gap-1.5"><Layers size={12} /> {tipoVehiculo === 'LIVIANO' ? 'Otras zonas' : grupo}</p>
-              <div className="flex flex-wrap gap-2">
-                {zonasLista.filter(z => ((z as any).grupo || 'Otras zonas') === grupo).map(z => {
-                  const n = cuentaPorZona(z.id);
-                  return (
-                    <button
-                      key={z.id}
-                      type="button"
-                      onClick={() => handleZoneClick(z.id)}
-                      className={clsx(
-                        'px-3 py-2 rounded-lg border text-xs font-semibold min-h-[40px] transition-colors text-left',
-                        activeZone === z.id
-                          ? 'bg-brand-500 border-brand-500 text-white'
-                          : n > 0
-                            ? 'bg-brand-50 border-brand-300 text-brand-700'
-                            : 'bg-white border-surface-700 text-slate-600 hover:border-brand-300'
-                      )}
-                    >
-                      {z.label}{n > 0 && <span className="ml-1.5 opacity-80">({n})</span>}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+        <h3 className="font-semibold text-slate-800 mb-3 text-sm uppercase tracking-wider">1 · Ingreso, cliente y vehículo</h3>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-3">
+          <label className="block md:col-span-1">
+            <span className="label">Ingreso (O.T.)</span>
+            <select className="select" value={checkinId} onChange={e => usarIngreso(e.target.value)}>
+              <option value="">Sin ingreso previo (O.T. al aprobar)</option>
+              {ingresos.map((ck: any) => (
+                <option key={ck.id} value={ck.id}>O.T. {ck.numero_ot} · {ck.vehiculo?.placa} · {ck.cliente?.nombre}</option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <span className="label">Tipo de cliente *</span>
+            <select className="select" value={tipoCliente} onChange={e => cambiarTipoCliente(e.target.value as TipoCliente)}>
+              {TIPOS_CLIENTE.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
+            </select>
+          </label>
+          <label className="block">
+            <span className="label">{tipoCliente === 'SEGURO' ? 'Cía. de seguro *' : tipoCliente === 'RENTING' ? 'Flota / renting *' : tipoCliente === 'MINERIA' ? 'Empresa minera *' : 'Paga'}</span>
+            {tipoCliente === 'PARTICULAR'
+              ? <input className="input" value="Particular" disabled />
+              : (
+                <select className="select" value={aseguradora} onChange={e => setAseguradora(e.target.value)}>
+                  <option value="">Elegir…</option>
+                  {pagadoresTipo.map((p: any) => <option key={p.id} value={p.nombre}>{p.nombre}</option>)}
+                </select>
+              )}
+          </label>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <label className="block sm:col-span-2"><span className="label">Cliente / propietario *</span>
+            <input className="input" value={cliente.nombre} onChange={e => setCliente(p => ({ ...p, nombre: e.target.value }))} /></label>
+          <label className="block"><span className="label">DNI / RUC</span>
+            <input className="input" inputMode="numeric" maxLength={11} value={cliente.dni_ruc} onChange={e => setCliente(p => ({ ...p, dni_ruc: e.target.value.replace(/\D/g, '') }))} /></label>
+          <label className="block"><span className="label">Celular</span>
+            <input className="input" inputMode="tel" value={cliente.telefono} onChange={e => setCliente(p => ({ ...p, telefono: e.target.value }))} /></label>
+          <label className="block"><span className="label">Contacto</span>
+            <input className="input" value={contacto} onChange={e => setContacto(e.target.value)} /></label>
+          <label className="block"><span className="label">Flota (si aplica)</span>
+            <input className="input" value={empresaFlota} onChange={e => setEmpresaFlota(e.target.value)} placeholder="MB Renting, ALD…" /></label>
+          <label className="block"><span className="label">N° siniestro</span>
+            <input className="input" value={siniestro} onChange={e => setSiniestro(e.target.value)} /></label>
+          <label className="block"><span className="label">Severidad</span>
+            <select className="select" value={severidad} onChange={e => setSeveridad(e.target.value as any)}>
+              {SEVERIDADES.map(s => <option key={s.id} value={s.id}>{s.label} · hasta {severidades[s.id]?.fotos} fotos</option>)}
+            </select></label>
+        </div>
+        <div className="mt-3">
+          <span className="label">Tipo de vehículo *</span>
+          <div className="grid grid-cols-3 rounded-lg border border-surface-700 overflow-hidden max-w-md">
+            {TIPOS_VEHICULO.map(t => (
+              <button key={t.id} type="button" onClick={() => { setTipoVehiculo(t.id); setActiveZone(null); }}
+                className={clsx('min-h-[44px] text-xs sm:text-sm font-semibold', tipoVehiculo === t.id ? 'bg-brand-500 text-white' : 'bg-white text-slate-600')}>
+                {t.label}
+              </button>
             ))}
           </div>
-          <ZonePanel
-            zoneId={activeZone}
-            selectedSubcomponents={selectedSubcomponents}
-            onToggleSubcomponent={handleToggleSubcomponent}
-            onClose={() => setActiveZone(null)}
-          />
         </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mt-3">
+          <label className="block"><span className="label">Placa *</span>
+            <input className="input font-mono uppercase" value={vehiculo.placa} onChange={e => setVehiculo(p => ({ ...p, placa: e.target.value.toUpperCase() }))} /></label>
+          <label className="block"><span className="label">Marca *</span>
+            <input className="input" value={vehiculo.marca} onChange={e => setVehiculo(p => ({ ...p, marca: e.target.value }))} /></label>
+          <label className="block"><span className="label">Modelo *</span>
+            <input className="input" value={vehiculo.modelo} onChange={e => setVehiculo(p => ({ ...p, modelo: e.target.value }))} /></label>
+          <label className="block"><span className="label">Año</span>
+            <input className="input" inputMode="numeric" value={vehiculo.anio} onChange={e => setVehiculo(p => ({ ...p, anio: e.target.value }))} /></label>
+          <label className="block"><span className="label">Color</span>
+            <input className="input" value={vehiculo.color} onChange={e => setVehiculo(p => ({ ...p, color: e.target.value }))} /></label>
+          <label className="block"><span className="label">Kilometraje</span>
+            <input className="input" inputMode="numeric" value={vehiculo.kilometraje} onChange={e => setVehiculo(p => ({ ...p, kilometraje: e.target.value }))} /></label>
+        </div>
+        {numeroOt && <p className="text-xs text-brand-700 mt-2 font-semibold">Presupuesto N° {String(numeroOt).padStart(6, '0')} (O.T. del ingreso)</p>}
       </div>
 
-      {/* Items Table */}
-      {items.length > 0 && (
-        <div className="card">
-          <button
-            type="button"
-            onClick={() => setShowItemTable(p => !p)}
-            className="w-full flex items-center justify-between p-4 text-left hover:bg-surface-800 rounded-xl transition-colors"
-          >
-            <h3 className="font-semibold text-slate-800 text-sm uppercase tracking-wider flex items-center gap-2">
-              <span className="w-6 h-6 bg-brand-500 text-white rounded-full flex items-center justify-center text-xs">4</span>
-              Tabla de Ítems y Precios
-              <span className="badge bg-surface-700 text-slate-600">{items.length} ítem{items.length !== 1 ? 's' : ''}</span>
-            </h3>
-            {showItemTable ? <ChevronUp size={16} className="text-slate-500" /> : <ChevronDown size={16} className="text-slate-500" />}
-          </button>
-
-          {showItemTable && (
-            <div className="px-4 pb-3 flex flex-wrap items-end gap-x-6 gap-y-3 text-xs text-slate-500">
-              <div>
-                <span className="label">Moneda</span>
-                <div className="flex rounded-lg border border-surface-700 overflow-hidden">
-                  {(['PEN', 'USD'] as Moneda[]).map(m => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => cambiarMoneda(m)}
-                      className={clsx('px-4 min-h-[40px] text-xs font-bold', moneda === m ? 'bg-brand-500 text-white' : 'bg-white text-slate-600')}
-                    >
-                      {m === 'PEN' ? 'Soles (S/.)' : 'Dólares (US$)'}
-                    </button>
-                  ))}
+      {/* 2. Diagrama de daños */}
+      <div className="card p-4">
+        <h3 className="font-semibold text-slate-800 mb-3 text-sm uppercase tracking-wider flex items-center gap-2">
+          2 · Daños (cada pieza genera sus líneas)
+          {piezas.length > 0 && <span className="ml-auto badge bg-brand-500/20 text-brand-700 border border-brand-500/30">{piezas.length} pieza(s)</span>}
+        </h3>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div className="flex flex-col gap-4">
+            {tipoVehiculo === 'LIVIANO'
+              ? <VehicleDiagram selectedZones={selectedZoneIds} onZoneClick={z => setActiveZone(p => p === z ? null : z)} activeZone={activeZone ?? undefined} selectedSubcomponents={selected} />
+              : <HeavyVehicleDiagram key={tipoVehiculo} tipo={tipoVehiculo} selectedZones={selectedZoneIds} onZoneClick={z => setActiveZone(p => p === z ? null : z)} activeZone={activeZone} selectedSubcomponents={selected} />}
+            {gruposLista.map(grupo => (
+              <div key={grupo}>
+                <p className="label flex items-center gap-1.5"><Layers size={12} /> {tipoVehiculo === 'LIVIANO' ? 'Otras zonas' : grupo}</p>
+                <div className="flex flex-wrap gap-2">
+                  {zonasLista.filter(z => ((z as any).grupo || 'Otras zonas') === grupo).map(z => {
+                    const c = piezas.filter(p => p.zonaId === z.id).length;
+                    return (
+                      <button key={z.id} type="button" onClick={() => setActiveZone(p => p === z.id ? null : z.id)}
+                        className={clsx('px-3 py-2 rounded-lg border text-xs font-semibold min-h-[40px]',
+                          activeZone === z.id ? 'bg-brand-500 border-brand-500 text-white' : c ? 'bg-brand-50 border-brand-300 text-brand-700' : 'bg-white border-surface-700 text-slate-600')}>
+                        {z.label}{c > 0 && ` (${c})`}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
-              <label className="flex flex-col">
-                <span className="label">Tipo de cambio (S/. por US$)</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="any"
-                  inputMode="decimal"
-                  className="bg-surface-800 border border-surface-700 rounded px-2 py-1.5 text-xs text-right w-24 min-h-[40px] text-slate-800"
-                  value={tipoCambio}
-                  onChange={e => setTipoCambio(e.target.value)}
-                  placeholder="3.750"
-                />
-              </label>
-              <label className="flex flex-col">
-                <span className="label">Valor hora hombre ({simbolo})</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="any"
-                  inputMode="decimal"
-                  className="bg-surface-800 border border-surface-700 rounded px-2 py-1.5 text-xs text-right w-24 min-h-[40px] text-slate-800"
-                  value={valorHora}
-                  onChange={e => cambiarValorHora(e.target.value)}
-                />
-              </label>
-              <span className="max-w-sm">Las horas salen del baremo según la pieza, el trabajo y el nivel de daño; puedes corregirlas en cada fila.</span>
-            </div>
+            ))}
+          </div>
+          <ZonePanel zoneId={activeZone} selectedSubcomponents={selected} onToggleSubcomponent={togglePieza} onClose={() => setActiveZone(null)} />
+        </div>
+        {piezas.length > 0 && (
+          <div className="mt-4 flex flex-wrap gap-2">
+            {piezas.map(p => {
+              const origen = `${p.zonaId}|${p.subcomponenteId}`;
+              const sub = ZONE_BY_ID[p.zonaId]?.subcomponents.find(s => s.id === p.subcomponenteId);
+              return (
+                <span key={origen} className="inline-flex items-center gap-1 bg-surface-800 border border-surface-700 rounded-lg pl-2 text-xs">
+                  {sub?.label}
+                  <select className="bg-transparent text-xs font-semibold text-brand-700 min-h-[34px]" value={p.nivel} onChange={e => cambiarNivelPieza(origen, e.target.value as NivelDanio)}>
+                    <option value="LEVE">Leve</option><option value="MODERADO">Moderado</option><option value="FUERTE">Fuerte</option><option value="PERDIDA">Pérdida</option>
+                  </select>
+                  <button type="button" className="px-2 text-red-500 min-h-[34px]" onClick={() => togglePieza(p.zonaId, p.subcomponenteId, p.tipoIntervencion)} aria-label="Quitar pieza"><X size={14} /></button>
+                </span>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* 3. Secciones AB-OP-F-02 */}
+      <div className="card p-4">
+        <div className="flex flex-wrap items-end gap-3 mb-4">
+          <h3 className="font-semibold text-slate-800 text-sm uppercase tracking-wider mr-auto">3 · Presupuesto</h3>
+          <label className="block"><span className="label">Moneda</span>
+            <select className="select w-28" value={moneda} onChange={e => setMoneda(e.target.value as any)}><option value="PEN">S/.</option><option value="USD">US$</option></select></label>
+          <label className="block"><span className="label">Tarifa paño ({simbolo})</span>
+            <input type="number" step="any" className="input w-24" value={tarifaPano} onChange={e => { setTarifaPano(e.target.value); setLineas(prev => prev.map(l => l.seccion === 'PINTURA' ? { ...l, costo_unitario: e.target.value } : l)); }} /></label>
+          <label className="block"><span className="label">Tarifa hora ({simbolo})</span>
+            <input type="number" step="any" className="input w-24" value={tarifaHora} onChange={e => { setTarifaHora(e.target.value); setLineas(prev => prev.map(l => (l.seccion === 'PLANCHADO' || l.seccion === 'MECANICA') && n(l.horasHombre) > 0 ? { ...l, costo_unitario: e.target.value } : l)); }} /></label>
+          {moneda === 'USD' && (
+            <label className="block"><span className="label">T.C. ref.</span>
+              <input type="number" step="any" className="input w-24" value={tipoCambio} onChange={e => setTipoCambio(e.target.value)} placeholder="3.750" /></label>
           )}
+        </div>
 
-          {showItemTable && (
-            <div className="border-t border-surface-700 overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-surface-700">
-                    <th className="text-left px-3 py-3 text-xs text-slate-500 uppercase font-semibold">Zona / Pieza</th>
-                    <th className="text-left px-3 py-3 text-xs text-slate-500 uppercase font-semibold">Daño</th>
-                    <th className="text-left px-3 py-3 text-xs text-slate-500 uppercase font-semibold">Trabajo</th>
-                    <th className="text-left px-3 py-3 text-xs text-slate-500 uppercase font-semibold">Descripción</th>
-                    <th className="text-right px-3 py-3 text-xs text-slate-500 uppercase font-semibold" title="Horas hombre">HH</th>
-                    <th className="text-right px-3 py-3 text-xs text-slate-500 uppercase font-semibold">M. Obra</th>
-                    <th className="text-right px-3 py-3 text-xs text-slate-500 uppercase font-semibold">Materiales</th>
-                    <th className="text-right px-3 py-3 text-xs text-slate-500 uppercase font-semibold">Subtotal</th>
-                    <th className="px-2 py-3" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.map((item, idx) => (
-                    <tr key={`${item.zonaId}-${item.subcomponenteId}`} className="table-row">
-                      <td className="px-3 py-2 min-w-[180px]">
-                        <p className="text-slate-800 text-xs font-semibold">{item.subcomponenteLabel}</p>
-                        <p className="text-slate-500 text-[11px]">{item.zonaLabel}</p>
-                      </td>
-                      <td className="px-3 py-2">
-                        <select
-                          className={clsx(
-                            'border rounded px-2 py-1.5 text-xs font-semibold min-h-[40px]',
-                            item.nivelDanio === 'LEVE' && 'bg-green-50 border-green-300 text-green-700',
-                            item.nivelDanio === 'MODERADO' && 'bg-amber-50 border-amber-300 text-amber-700',
-                            item.nivelDanio === 'FUERTE' && 'bg-orange-50 border-orange-300 text-orange-700',
-                            item.nivelDanio === 'PERDIDA' && 'bg-red-50 border-red-300 text-red-700',
-                          )}
-                          value={item.nivelDanio}
-                          onChange={e => updateItem(idx, 'nivelDanio', e.target.value)}
-                        >
-                          {NIVELES_DANIO.map(n => <option key={n.id} value={n.id}>{n.label}</option>)}
-                        </select>
-                      </td>
-                      <td className="px-3 py-2">
-                        <select
-                          className="bg-surface-800 border border-surface-700 rounded px-2 py-1.5 text-xs text-slate-700 min-h-[40px]"
-                          value={item.tipoIntervencion}
-                          onChange={e => updateItem(idx, 'tipoIntervencion', e.target.value)}
-                        >
-                          {Object.entries(INTERVENTION_LABELS).map(([k, v]) => (
-                            <option key={k} value={k}>{v}</option>
-                          ))}
-                        </select>
-                      </td>
-                      <td className="px-3 py-2">
-                        <input
-                          className="bg-surface-800 border border-surface-700 rounded px-2 py-1.5 text-xs text-slate-700 w-full min-w-[120px] min-h-[40px]"
-                          value={item.descripcion}
-                          onChange={e => updateItem(idx, 'descripcion', e.target.value)}
-                          placeholder="Detalle adicional..."
-                        />
-                      </td>
-                      <td className="px-3 py-2">
-                        <input
-                          type="number" min="0" step="any" inputMode="decimal"
-                          className="bg-surface-800 border border-surface-700 rounded px-2 py-1.5 text-xs text-right w-16 min-h-[40px]"
-                          value={item.horasHombre}
-                          onChange={e => updateItem(idx, 'horasHombre', e.target.value)}
-                        />
-                      </td>
-                      <td className="px-3 py-2">
-                        <input
-                          type="number" min="0" step="any" inputMode="decimal"
-                          className="bg-surface-800 border border-surface-700 rounded px-2 py-1.5 text-xs text-right w-24 min-h-[40px]"
-                          value={item.costoManoObra}
-                          onChange={e => updateItem(idx, 'costoManoObra', e.target.value)}
-                        />
-                      </td>
-                      <td className="px-3 py-2">
-                        <input
-                          type="number" min="0" step="any" inputMode="decimal"
-                          className="bg-surface-800 border border-surface-700 rounded px-2 py-1.5 text-xs text-right w-24 min-h-[40px]"
-                          value={item.costoMateriales}
-                          onChange={e => updateItem(idx, 'costoMateriales', e.target.value)}
-                        />
-                      </td>
-                      <td className="px-3 py-2 text-right text-slate-800 font-mono text-xs font-semibold whitespace-nowrap">
-                        {simbolo} {((Number(item.costoManoObra) || 0) + (Number(item.costoMateriales) || 0)).toFixed(2)}
-                      </td>
-                      <td className="px-2 py-2">
-                        <button type="button" onClick={() => removeItem(idx)} className="text-red-500 hover:text-red-600 p-2" aria-label="Quitar ítem">
-                          <Trash2 size={16} />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              {/* Totals */}
-              <div className="flex justify-end p-4 border-t border-surface-700">
-                <div className="w-64 space-y-2">
-                  <div className="flex justify-between text-sm text-slate-500">
-                    <span>Horas hombre</span>
-                    <span className="font-mono">{totalHoras.toFixed(1)} HH</span>
-                  </div>
-                  <div className="flex justify-between text-sm text-slate-500">
-                    <span>Subtotal</span>
-                    <span className="font-mono">{simbolo} {subtotal.toFixed(2)}</span>
-                  </div>
-                  <div className="flex justify-between text-sm text-slate-500">
-                    <span>IGV (18%)</span>
-                    <span className="font-mono">{simbolo} {igv.toFixed(2)}</span>
-                  </div>
-                  <div className="flex justify-between text-slate-800 font-bold text-lg border-t border-surface-700 pt-2">
-                    <span>TOTAL</span>
-                    <span className="font-mono text-brand-600">{simbolo} {total.toFixed(2)}</span>
-                  </div>
-                  {moneda === 'USD' && Number(tipoCambio) > 0 && (
-                    <p className="text-[11px] text-slate-500 text-right">≈ S/. {(total * Number(tipoCambio)).toFixed(2)} (T.C. {Number(tipoCambio).toFixed(3)})</p>
+        {SECCIONES.map(sec => (
+          <div key={sec.id} className="mb-5">
+            <div className="flex items-center justify-between bg-surface-800 rounded-t-lg px-3 py-2 border border-surface-700">
+              <p className="text-xs font-bold uppercase tracking-wide text-slate-700">{sec.titulo}</p>
+              <button type="button" onClick={() => agregarLinea(sec.id)} className="text-xs font-semibold text-brand-700 flex items-center gap-1 min-h-[32px]"><Plus size={14} /> Agregar línea</button>
+            </div>
+            <div className="border border-t-0 border-surface-700 rounded-b-lg overflow-x-auto">
+              {porSeccion(sec.id).length === 0 && <p className="text-xs text-slate-400 p-3">Sin líneas</p>}
+              {porSeccion(sec.id).map(l => (
+                <div key={l.key} className="grid grid-cols-12 gap-2 items-center px-3 py-2 border-b border-surface-750 last:border-b-0 min-w-[640px]">
+                  {sec.id === 'REPUESTO' && (
+                    <>
+                      <input className={clsx(inputCls, 'col-span-1 text-right')} type="number" step="any" value={l.cantidad ?? ''} onChange={e => editarLinea(l.key, { cantidad: e.target.value })} title="Cantidad" />
+                      <select className={clsx(inputCls, 'col-span-1')} value={l.medida ?? 'Pza.'} onChange={e => editarLinea(l.key, { medida: e.target.value })}>{MEDIDAS.map(m => <option key={m}>{m}</option>)}</select>
+                      <input className={clsx(inputCls, 'col-span-4')} value={l.descripcion} onChange={e => editarLinea(l.key, { descripcion: e.target.value })} placeholder="Detalle del repuesto" />
+                      <input className={clsx(inputCls, 'col-span-2 text-right')} type="number" step="any" value={l.costo_unitario ?? ''} onChange={e => editarLinea(l.key, { costo_unitario: e.target.value })} placeholder="Costo unit." />
+                      <div className="col-span-2 flex items-center gap-1">
+                        <input className={clsx(inputCls, 'text-right')} type="number" step="any" value={l.costo_alternativo ?? ''} onChange={e => editarLinea(l.key, { costo_alternativo: e.target.value })} placeholder="Alternativo" />
+                        <input type="checkbox" className="w-5 h-5" checked={!!l.usa_alternativo} onChange={e => editarLinea(l.key, { usa_alternativo: e.target.checked })} title="Usar alternativo" />
+                      </div>
+                    </>
                   )}
+                  {sec.id === 'PINTURA' && (
+                    <>
+                      <input className={clsx(inputCls, 'col-span-6')} value={l.descripcion} onChange={e => editarLinea(l.key, { descripcion: e.target.value })} placeholder="Detalle" />
+                      <select className={clsx(inputCls, 'col-span-2')} value={String(n(l.panos) || 1)} onChange={e => editarLinea(l.key, { panos: Number(e.target.value) })} title="Paños">
+                        {OPCIONES_PANOS.map(o => <option key={o} value={o}>{o.toFixed(2)} paño{o === 1 ? '' : 's'}</option>)}
+                      </select>
+                      <input className={clsx(inputCls, 'col-span-2 text-right')} type="number" step="any" value={l.costo_unitario ?? ''} onChange={e => editarLinea(l.key, { costo_unitario: e.target.value })} title="Costo por paño" />
+                    </>
+                  )}
+                  {(sec.id === 'PLANCHADO' || sec.id === 'MECANICA') && (
+                    <>
+                      <input className={clsx(inputCls, 'col-span-6')} value={l.descripcion} onChange={e => editarLinea(l.key, { descripcion: e.target.value })} placeholder="Detalle" />
+                      <input className={clsx(inputCls, 'col-span-2 text-right')} type="number" step="any" value={l.horasHombre ?? ''} onChange={e => editarLinea(l.key, { horasHombre: e.target.value, costo_unitario: l.costo_unitario || tarifaHora })} title="Horas" placeholder="Horas" />
+                      {n(l.horasHombre) > 0
+                        ? <span className="col-span-2 text-[11px] text-slate-500 text-right">× {simbolo} {n(l.costo_unitario)}/h</span>
+                        : <input className={clsx(inputCls, 'col-span-2 text-right')} type="number" step="any" value={l.costoManoObra ?? ''} onChange={e => editarLinea(l.key, { costoManoObra: e.target.value })} placeholder="Monto" title="Monto fijo" />}
+                    </>
+                  )}
+                  <span className="col-span-1 text-right font-mono text-xs font-semibold text-slate-800">{totalLinea(l).toFixed(2)}</span>
+                  <button type="button" onClick={() => quitarLinea(l.key)} className="col-span-1 justify-self-end text-red-500 p-2" aria-label="Quitar línea"><Trash2 size={15} /></button>
                 </div>
-              </div>
+              ))}
             </div>
-          )}
-        </div>
-      )}
+            <p className="text-right text-xs text-slate-600 mt-1">Sub total: <b className="font-mono">{simbolo} {subSeccion(sec.id).toFixed(2)}</b></p>
+          </div>
+        ))}
 
-      {/* Footer options */}
-      <div className="card p-4">
-        <h3 className="font-semibold text-slate-800 mb-4 text-sm uppercase tracking-wider flex items-center gap-2">
-          <span className="w-6 h-6 bg-brand-500 text-white rounded-full flex items-center justify-center text-xs">5</span>
-          Detalles Adicionales
-        </h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <div>
-            <label className="label">Tiempo estimado (días) *</label>
-            <input type="number" inputMode="numeric" className="input" min="1" value={meta.tiempoEstimadoDias}
-              onChange={e => setMeta(p => ({ ...p, tiempoEstimadoDias: Number(e.target.value) }))} />
-            {totalHoras > 0 && (
-              <p className="text-[11px] text-slate-500 mt-1">
-                {totalHoras.toFixed(1)} HH ≈ {Math.max(1, Math.ceil(totalHoras / 8))} día{Math.ceil(totalHoras / 8) > 1 ? 's' : ''} de un técnico (8 h/día)
-              </p>
-            )}
-          </div>
-          <div>
-            <label className="label">Validez cotización (días)</label>
-            <input type="number" inputMode="numeric" className="input" min="1" value={meta.validezDias}
-              onChange={e => setMeta(p => ({ ...p, validezDias: Number(e.target.value) }))} />
-          </div>
-          <div className="sm:col-span-2">
-            <label className="label">Notas / Observaciones</label>
-            <textarea className="input resize-none" rows={3} value={meta.notas}
-              onChange={e => setMeta(p => ({ ...p, notas: e.target.value }))}
-              placeholder="Observaciones adicionales para el cliente o el taller..." />
+        {tipoVehiculo === 'LIVIANO' && totalPanos > tope && (
+          <p className="flex items-center gap-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2 mb-3">
+            <AlertTriangle size={14} /> {totalPanos.toFixed(2)} paños: supera el tope de {tope} (carro completo).
+          </p>
+        )}
+        <div className="flex justify-end">
+          <div className="w-72 space-y-1.5 text-sm">
+            <div className="flex justify-between text-slate-500"><span>Paños / horas</span><span className="font-mono">{totalPanos.toFixed(2)} · {totalHoras.toFixed(1)} h</span></div>
+            <div className="flex justify-between text-slate-500"><span>Valor venta</span><span className="font-mono">{simbolo} {valorVenta.toFixed(2)}</span></div>
+            <div className="flex justify-between text-slate-500"><span>IGV 18%</span><span className="font-mono">{simbolo} {igv.toFixed(2)}</span></div>
+            <div className="flex justify-between font-bold text-lg border-t border-surface-700 pt-1.5"><span>Precio venta</span><span className="font-mono text-brand-600">{simbolo} {total.toFixed(2)}</span></div>
           </div>
         </div>
       </div>
 
-      {/* Fotos */}
+      {/* 4. Tiempos */}
       <div className="card p-4">
-        <h3 className="font-semibold text-slate-800 mb-1 text-sm uppercase tracking-wider flex items-center gap-2">
-          <span className="w-6 h-6 bg-brand-500 text-white rounded-full flex items-center justify-center text-xs">6</span>
-          Fotos del vehículo
-          <span className="badge bg-surface-700 text-slate-600">{fotos.length}/{MAX_FOTOS}</span>
-        </h3>
-        <p className="text-xs text-slate-500 mb-3">
-          Se reducen en la tablet antes de subir (máx. 1280 px) para ahorrar espacio.
-          {fotos.length > 0 && <> Total: <b>{formatoKB(pesoFotos)}</b> (originales: {formatoKB(pesoOriginal)}).</>}
-        </p>
-
-        <div className="flex flex-wrap gap-2 mb-4">
-          <button type="button" className="btn-primary gap-2" onClick={() => inputCamara.current?.click()} disabled={fotos.length >= MAX_FOTOS}>
-            <Camera size={18} /> Tomar foto
-          </button>
-          <button type="button" className="btn-secondary gap-2" onClick={() => inputGaleria.current?.click()} disabled={fotos.length >= MAX_FOTOS}>
-            <ImagePlus size={18} /> Elegir de la galería
-          </button>
-          <input ref={inputCamara} type="file" accept="image/*" capture="environment" className="hidden"
-            onChange={e => { agregarFotos(e.target.files); e.target.value = ''; }} />
-          <input ref={inputGaleria} type="file" accept="image/*" multiple className="hidden"
-            onChange={e => { agregarFotos(e.target.files); e.target.value = ''; }} />
-          {procesando > 0 && <span className="text-xs text-slate-500 self-center">Procesando {procesando} foto(s)…</span>}
+        <h3 className="font-semibold text-slate-800 mb-3 text-sm uppercase tracking-wider">4 · Tiempos y entrega</h3>
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+          <label className="block"><span className="label">Repuestos</span>
+            <select className="select" value={origenRep} onChange={e => cambiarOrigenRep(e.target.value as any)}>
+              <option value="NINGUNO">Sin espera</option><option value="LIMA">De Lima</option><option value="IMPORTACION">Importación</option>
+            </select></label>
+          <label className="block"><span className="label">Días repuestos</span>
+            <input type="number" className="input" value={diasRep} onChange={e => setDiasRep(e.target.value)} min={0}
+              max={origenRep === 'IMPORTACION' ? tiempos.IMPORTACION_MAX : undefined} /></label>
+          <label className="block"><span className="label">Días de trabajo</span>
+            <input type="number" className="input" value={diasTrabajo} onChange={e => setDiasTrabajo(e.target.value)} placeholder={`${diasTrabajoSugerido} sugerido`} /></label>
+          <label className="block"><span className="label">Días en mecánico</span>
+            <input type="number" className="input" value={diasMec} onChange={e => setDiasMec(e.target.value)} disabled={!hayMecanica} /></label>
+          <div className="text-sm"><span className="label">Entrega aprox.</span><p className="font-semibold text-brand-700 min-h-[44px] flex items-center">{fechaEntrega}</p></div>
         </div>
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 mt-3">
+          <label className="block"><span className="label">Validez (días)</span>
+            <input type="number" className="input" value={validez} onChange={e => setValidez(Number(e.target.value))} /></label>
+          <label className="block sm:col-span-3"><span className="label">Notas</span>
+            <textarea className="input resize-none" rows={2} value={notas} onChange={e => setNotas(e.target.value)} /></label>
+        </div>
+      </div>
 
+      {/* 5. Fotos */}
+      <div className="card p-4">
+        <h3 className="font-semibold text-slate-800 mb-1 text-sm uppercase tracking-wider">5 · Fotos <span className="badge bg-surface-700 text-slate-600 ml-2">{fotos.length}/{maxFotos}</span></h3>
+        <p className="text-xs text-slate-500 mb-3">Límite según severidad ({severidad.toLowerCase()}). Se reducen en la tablet antes de subir.
+          {fotos.length > 0 && <> Total {formatoKB(fotos.reduce((a, f) => a + f.blob.size, 0))}.</>}</p>
+        <div className="flex flex-wrap gap-2 mb-3">
+          <button type="button" className="btn-primary gap-2" onClick={() => inputCamara.current?.click()} disabled={fotos.length >= maxFotos}><Camera size={18} /> Tomar foto</button>
+          <button type="button" className="btn-secondary gap-2" onClick={() => inputGaleria.current?.click()} disabled={fotos.length >= maxFotos}><ImagePlus size={18} /> Galería</button>
+          <input ref={inputCamara} type="file" accept="image/*" capture="environment" className="hidden" onChange={e => { agregarFotos(e.target.files); e.target.value = ''; }} />
+          <input ref={inputGaleria} type="file" accept="image/*" multiple className="hidden" onChange={e => { agregarFotos(e.target.files); e.target.value = ''; }} />
+          {procesando > 0 && <span className="text-xs text-slate-500 self-center">Procesando {procesando}…</span>}
+        </div>
         {fotos.length > 0 && (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2">
             {fotos.map(f => (
-              <div key={f.id} className="rounded-xl border border-surface-700 overflow-hidden bg-white">
-                <div className="relative aspect-[4/3] bg-surface-800">
-                  <img src={f.url} alt="" className="w-full h-full object-cover" />
-                  <button type="button" onClick={() => quitarFoto(f.id)}
-                    className="absolute top-1.5 right-1.5 w-9 h-9 rounded-full bg-white/90 text-red-600 flex items-center justify-center shadow"
-                    aria-label="Quitar foto">
-                    <X size={16} />
-                  </button>
-                  <span className="absolute bottom-1.5 left-1.5 text-[10px] font-mono bg-black/55 text-white px-1.5 py-0.5 rounded">
-                    {formatoKB(f.blob.size)}
-                  </span>
-                </div>
-                <select
-                  className="w-full text-xs px-2 py-2 border-t border-surface-700 bg-white text-slate-700 min-h-[40px]"
-                  value={f.zonaId}
-                  onChange={e => setFotos(prev => prev.map(x => x.id === f.id ? { ...x, zonaId: e.target.value } : x))}
-                >
-                  <option value="">Vista general</option>
-                  {zonasParaFotos.map(z => <option key={z.id} value={z.id}>{z.label}</option>)}
-                </select>
+              <div key={f.id} className="relative rounded-lg overflow-hidden border border-surface-700">
+                <img src={f.url} alt="" className="w-full aspect-[4/3] object-cover" />
+                <button type="button" onClick={() => setFotos(p => p.filter(x => x.id !== f.id))} className="absolute top-1 right-1 w-8 h-8 rounded-full bg-white/90 text-red-600 flex items-center justify-center" aria-label="Quitar foto"><X size={14} /></button>
               </div>
             ))}
           </div>
         )}
       </div>
 
-      {/* Submit */}
-      <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
-        <p className="text-sm text-slate-500 text-center sm:text-left">
-          {items.length === 0 ? 'Selecciona zonas y piezas para agregar ítems' : `${items.length} ítem${items.length !== 1 ? 's' : ''} · Total: ${simbolo} ${total.toFixed(2)}`}
-        </p>
-        <button
-          type="submit"
-          disabled={mutation.isPending || items.length === 0}
-          className={clsx('btn-primary gap-2 px-6 w-full sm:w-auto', mutation.isPending && 'opacity-70')}
-        >
-          <FileText size={16} />
-          {mutation.isPending ? (fotos.length ? 'Guardando y subiendo fotos...' : 'Generando proforma...') : 'Generar Proforma PDF'}
+      <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3">
+        <p className="text-sm text-slate-500 text-center sm:text-left">{lineas.length} línea(s) · Precio venta {simbolo} {total.toFixed(2)}</p>
+        <button type="submit" disabled={mutation.isPending || !lineas.length} className="btn-primary gap-2 px-6 w-full sm:w-auto">
+          <FileText size={16} /> {mutation.isPending ? 'Guardando…' : 'Generar presupuesto'}
         </button>
       </div>
     </form>

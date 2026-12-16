@@ -103,6 +103,19 @@ revoke all on function public.registrar_operacion(text, jsonb) from public, anon
 revoke all on function public.anular_asiento(bigint, text) from public, anon;
 revoke all on function public.cerrar_periodo(int, int) from public, anon;
 revoke all on function public.balance_comprobacion(int, int, int) from public, anon;
+revoke all on function public.ajustar_correlativo(text, bigint) from public, anon;
+revoke all on function public.ver_correlativos() from public, anon;
+revoke all on function public._cliente_vehiculo(jsonb, jsonb) from public, anon;
+revoke all on function public.registrar_checkin(jsonb) from public, anon;
+revoke all on function public.marcar_salida(text, text) from public, anon;
+revoke all on function public.mover_etapa(text, text, text, text, text) from public, anon;
+revoke all on function public.registrar_cobro(jsonb) from public, anon;
+revoke all on function public.anular_cobro(text, text) from public, anon;
+revoke all on function public.registrar_compra(jsonb) from public, anon;
+revoke all on function public.emitir_comprobante(jsonb) from public, anon;
+revoke all on function public.liquidar_guardiania(text, timestamptz) from public, anon;
+revoke all on function public.puede_operar(text) from public, anon;
+revoke all on function public.tecnicos_planta() from public, anon;
 revoke all on function public.seguimiento(text, text) from public;
 grant execute on function public.seguimiento(text, text) to anon, authenticated;   -- portal del cliente
 

@@ -27,35 +27,50 @@ export type InterventionType =
 export type OrderStatus =
   | 'RECIBIDO'
   | 'EN_EVALUACION'
+  | 'PENDIENTE_ASEGURADORA'
+  | 'APROBACION_CLIENTE'
   | 'ESPERANDO_REPUESTOS'
+  | 'EN_PRODUCCION'
   | 'EN_PLANCHADO'
   | 'EN_PINTURA'
   | 'EN_CONTROL_CALIDAD'
   | 'LISTO'
-  | 'ENTREGADO';
+  | 'ENTREGADO'
+  | 'PERDIDA_TOTAL'
+  | 'ANULADO';
 
 export type TrackingStage = 'RECEPCION' | 'EN_REPARACION' | 'LISTO_ENTREGA' | 'COMPLETADO';
 
 export const ORDER_STATUS_TO_STAGE: Record<OrderStatus, TrackingStage> = {
   RECIBIDO: 'RECEPCION',
   EN_EVALUACION: 'RECEPCION',
+  PENDIENTE_ASEGURADORA: 'RECEPCION',
+  APROBACION_CLIENTE: 'RECEPCION',
   ESPERANDO_REPUESTOS: 'EN_REPARACION',
+  EN_PRODUCCION: 'EN_REPARACION',
   EN_PLANCHADO: 'EN_REPARACION',
   EN_PINTURA: 'EN_REPARACION',
   EN_CONTROL_CALIDAD: 'EN_REPARACION',
   LISTO: 'LISTO_ENTREGA',
   ENTREGADO: 'COMPLETADO',
+  PERDIDA_TOTAL: 'COMPLETADO',
+  ANULADO: 'COMPLETADO',
 };
 
 export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   RECIBIDO: 'Recibido',
   EN_EVALUACION: 'En Evaluación',
+  PENDIENTE_ASEGURADORA: 'Pendiente de aprobación de aseguradora',
+  APROBACION_CLIENTE: 'Aprobación del cliente',
   ESPERANDO_REPUESTOS: 'Esperando Repuestos',
+  EN_PRODUCCION: 'En Producción',
   EN_PLANCHADO: 'En Planchado',
   EN_PINTURA: 'En Pintura',
   EN_CONTROL_CALIDAD: 'En Control de Calidad',
   LISTO: 'Listo para Entrega',
   ENTREGADO: 'Entregado',
+  PERDIDA_TOTAL: 'Pérdida total',
+  ANULADO: 'Anulado',
 };
 
 export const INTERVENTION_LABELS: Record<InterventionType, string> = {

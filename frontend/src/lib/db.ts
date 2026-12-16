@@ -1,0 +1,67 @@
+import { supabase } from './supabase';
+
+/** Mensaje legible de un error de Supabase/Postgres. */
+export const mensajeError = (e: any): string =>
+  String(e?.message || e?.error_description || e || 'Error').replace(/^.*?ERROR:\s*/, '').replace(/^P0001:\s*/, '');
+
+/** Llama a una función de la base (RPC) y lanza un Error con mensaje legible si falla. */
+export async function rpc<T = any>(fn: string, args?: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase.rpc(fn, args ?? {});
+  if (error) throw new Error(mensajeError(error));
+  return data as T;
+}
+
+/** Consulta simple que lanza Error legible. */
+export async function q<T = any>(promesa: PromiseLike<{ data: any; error: any }>): Promise<T> {
+  const { data, error } = await promesa;
+  if (error) throw new Error(mensajeError(error));
+  return data as T;
+}
+
+export async function leerSetting<T = any>(key: string, porDefecto: T): Promise<T> {
+  const { data } = await supabase.from('settings').select('value').eq('key', key).maybeSingle();
+  return (data?.value as T) ?? porDefecto;
+}
+
+export async function guardarSetting(key: string, value: unknown) {
+  const { error } = await supabase.from('settings').upsert({ key, value, updatedAt: new Date().toISOString() });
+  if (error) throw new Error(mensajeError(error));
+}
+
+export const hoyLima = () => new Date(Date.now() - 5 * 3600 * 1000).toISOString().slice(0, 10);
+
+export const dinero = (n: number | string | null | undefined, moneda?: string | null) =>
+  `${moneda === 'USD' ? 'US$' : 'S/.'} ${Number(n || 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+export const fecha = (d?: string | null) => (d ? new Date(d).toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: '2-digit' }) : '—');
+export const fechaHora = (d?: string | null) =>
+  d ? new Date(d).toLocaleString('es-PE', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
+
+export const TIPOS_CLIENTE = [
+  { id: 'SEGURO', label: 'Seguro' },
+  { id: 'RENTING', label: 'Renting' },
+  { id: 'MINERIA', label: 'Minería' },
+  { id: 'PARTICULAR', label: 'Particular' },
+] as const;
+
+export const SEVERIDADES = [
+  { id: 'LEVE', label: 'Leve' },
+  { id: 'MEDIO', label: 'Medio' },
+  { id: 'FUERTE', label: 'Fuerte' },
+] as const;
+
+export interface Tarifa { moneda: 'PEN' | 'USD'; pano: number; hora: number }
+export type Tarifario = Record<'SEGURO' | 'RENTING' | 'MINERIA' | 'PARTICULAR', Tarifa> & { tope_panos_liviano: number };
+export const TARIFARIO_DEFECTO: Tarifario = {
+  SEGURO: { moneda: 'USD', pano: 65, hora: 15 },
+  RENTING: { moneda: 'PEN', pano: 300, hora: 50 },
+  MINERIA: { moneda: 'PEN', pano: 300, hora: 50 },
+  PARTICULAR: { moneda: 'PEN', pano: 300, hora: 50 },
+  tope_panos_liviano: 8,
+};
+export type Severidades = Record<'LEVE' | 'MEDIO' | 'FUERTE', { fotos: number; dias_evaluacion: number }>;
+export const SEVERIDADES_DEFECTO: Severidades = {
+  LEVE: { fotos: 20, dias_evaluacion: 1 }, MEDIO: { fotos: 35, dias_evaluacion: 1 }, FUERTE: { fotos: 70, dias_evaluacion: 2 },
+};
+export interface Tiempos { LIMA: number; IMPORTACION: number; IMPORTACION_MIN: number; IMPORTACION_MAX: number; MECANICO: number }
+export const TIEMPOS_DEFECTO: Tiempos = { LIMA: 10, IMPORTACION: 75, IMPORTACION_MIN: 30, IMPORTACION_MAX: 120, MECANICO: 5 };

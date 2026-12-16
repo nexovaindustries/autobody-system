@@ -7,10 +7,11 @@ import { ORDER_STATUS_LABELS, ORDER_STATUS_TO_STAGE, OrderStatus } from '@autobo
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import clsx from 'clsx';
+import OrderModal from './OrderModal';
 
 const STATUS_ORDER: OrderStatus[] = [
-  'RECIBIDO', 'EN_EVALUACION', 'ESPERANDO_REPUESTOS',
-  'EN_PLANCHADO', 'EN_PINTURA', 'EN_CONTROL_CALIDAD', 'LISTO', 'ENTREGADO',
+  'RECIBIDO', 'EN_EVALUACION', 'PENDIENTE_ASEGURADORA', 'APROBACION_CLIENTE', 'ESPERANDO_REPUESTOS', 'EN_PRODUCCION',
+  'EN_PLANCHADO', 'EN_PINTURA', 'EN_CONTROL_CALIDAD', 'LISTO', 'ENTREGADO', 'PERDIDA_TOTAL', 'ANULADO',
 ];
 
 const STAGE_COLORS: Record<string, string> = {
@@ -190,7 +191,7 @@ export default function OrderList() {
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="font-mono text-brand-600 font-semibold">{order.codigoSeguimiento}</p>
+                  <p className="font-mono text-brand-600 font-semibold">O.T. {(order as any).numero_ot ?? '—'} <span className="text-slate-400 text-xs">· {order.codigoSeguimiento}</span></p>
                   <p className="text-slate-800 font-medium truncate">{order.cliente.nombre}</p>
                   <p className="text-slate-500 text-xs">{order.cliente.telefono}</p>
                 </div>
@@ -257,7 +258,7 @@ export default function OrderList() {
                 return (
                   <tr key={order.id} className="table-row">
                     <td className="px-4 py-3">
-                      <span className="font-mono text-brand-600 font-semibold">{order.codigoSeguimiento}</span>
+                      <span className="font-mono text-brand-600 font-semibold">{(order as any).numero_ot ?? '—'}</span><span className="block text-[11px] text-slate-400 font-mono">{order.codigoSeguimiento}</span>
                     </td>
                     <td className="px-4 py-3">
                       <p className="text-slate-800">{order.cliente.nombre}</p>
@@ -311,7 +312,7 @@ export default function OrderList() {
       </div>
 
       {selectedOrder && (
-        <StatusModal order={selectedOrder} onClose={() => setSelectedOrder(null)} />
+        <OrderModal order={selectedOrder} onClose={() => setSelectedOrder(null)} />
       )}
     </div>
   );

@@ -5,6 +5,7 @@ import { es } from 'date-fns/locale';
 import { INTERVENTION_LABELS } from '@autobody/shared';
 import { NIVEL_LABEL } from '@/lib/baremo';
 import { simboloMoneda, nombreMoneda } from '@/lib/moneda';
+import PrintPresupuesto from './PrintPresupuesto';
 
 interface PrintQuotationProps {
   quotation: {
@@ -76,6 +77,8 @@ export default function PrintQuotation({ quotation }: PrintQuotationProps) {
   const sim = simboloMoneda(quotation.moneda);
   const fotos = (quotation.fotos || []).filter(f => f.url);
   if (!printRoot) return null;
+  // Proformas por secciones (AB-OP-F-02)
+  if ((quotation as any).formato === 3) return createPortal(<PrintPresupuesto q={quotation} />, printRoot);
 
   const fechaFormateada = format(new Date(quotation.createdAt), "dd 'de' MMMM 'de' yyyy", { locale: es });
 
