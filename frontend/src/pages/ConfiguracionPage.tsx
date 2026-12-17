@@ -148,17 +148,69 @@ function Pagadores({ editable }: { editable: boolean }) {
   );
 }
 
+function Sunat({ editable }: { editable: boolean }) {
+  const qc = useQueryClient();
+  const { data: cfg } = useQuery({ queryKey: ['cfg-sunat'], queryFn: () => leerSetting<any>('sunat', {}) });
+  const { data: estado } = useQuery({
+    queryKey: ['sunat-estado'], staleTime: 60_000,
+    queryFn: async () => (await supabase.functions.invoke('sunat', { body: { accion: 'estado' } })).data as any,
+  });
+  const [c, setC] = useState({ cuenta_bn: '', porcentaje: '12', minimo: '700', codigo: '020', credito_dias: '30' });
+  useEffect(() => {
+    if (!cfg) return;
+    setC({ cuenta_bn: cfg.detraccion?.cuenta_bn ?? '', porcentaje: String(cfg.detraccion?.porcentaje ?? 12), minimo: String(cfg.detraccion?.minimo ?? 700),
+      codigo: cfg.detraccion?.codigo ?? '020', credito_dias: String(cfg.credito_dias ?? 30) });
+  }, [cfg]);
+  const guardar = useMutation({
+    mutationFn: () => guardarSetting('sunat', { ...(cfg ?? {}), credito_dias: Number(c.credito_dias) || 30,
+      detraccion: { cuenta_bn: c.cuenta_bn.trim(), porcentaje: Number(c.porcentaje) || 12, minimo: Number(c.minimo) || 700, codigo: c.codigo.trim() || '020' } }),
+    onSuccess: () => { toast.success('Guardado'); qc.invalidateQueries({ queryKey: ['cfg-sunat'] }); },
+    onError: (e: any) => toast.error(e.message),
+  });
+  const vence = estado?.certificado?.vence ? new Date(estado.certificado.vence) : null;
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="card p-4 text-sm">
+        <p className="font-semibold mb-2">Envío a SUNAT</p>
+        {!estado ? <p className="text-slate-500">Consultando…</p> : estado.configurado ? (
+          <div className="flex flex-col gap-1">
+            <p><Badge tono={estado.endpoint === 'PRODUCCION' ? 'verde' : 'rojo'}>{estado.endpoint === 'PRODUCCION' ? 'PRODUCCIÓN' : 'PRUEBAS'}</Badge></p>
+            <p className="text-xs text-slate-600">Certificado: {estado.certificado?.sujeto}</p>
+            {vence && <p className={'text-xs ' + (vence < new Date() ? 'text-amber-700 font-semibold' : 'text-slate-600')}>
+              Vence: {vence.toLocaleDateString('es-PE')}{vence < new Date() ? ' · vencido (SUNAT aún lo acepta; conviene renovarlo)' : ''}</p>}
+          </div>
+        ) : (
+          <p className="text-amber-700">Sin configurar. El certificado (.pfx), su clave y la clave SOL se cargan como secretos de la función <b>sunat</b> en Supabase; nunca en esta pantalla.</p>
+        )}
+      </div>
+      <div className="card p-4">
+        <p className="font-semibold text-sm mb-3">Detracciones y crédito</p>
+        <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
+          <Field label="Cuenta de detracciones (Banco de la Nación)" className="sm:col-span-2"><input className="input font-mono" disabled={!editable} value={c.cuenta_bn} onChange={e => setC({ ...c, cuenta_bn: e.target.value })} placeholder="00-xxx-xxxxxx" /></Field>
+          <Field label="Código del bien/servicio"><input className="input font-mono" disabled={!editable} value={c.codigo} onChange={e => setC({ ...c, codigo: e.target.value })} /></Field>
+          <Field label="Porcentaje"><input className="input text-right" type="number" step="any" disabled={!editable} value={c.porcentaje} onChange={e => setC({ ...c, porcentaje: e.target.value })} /></Field>
+          <Field label="Desde (S/)"><input className="input text-right" type="number" disabled={!editable} value={c.minimo} onChange={e => setC({ ...c, minimo: e.target.value })} /></Field>
+          <Field label="Crédito por defecto (días)"><input className="input text-right" type="number" disabled={!editable} value={c.credito_dias} onChange={e => setC({ ...c, credito_dias: e.target.value })} /></Field>
+        </div>
+        <p className="text-xs text-slate-500 mt-2">Código 020 = mantenimiento y reparación de bienes muebles (catálogo 54). Sin la cuenta, la factura registra la detracción pero el XML no la declara.</p>
+        {editable && <div className="flex justify-end mt-3"><button className="btn-primary gap-2" disabled={guardar.isPending} onClick={() => guardar.mutate()}><Save size={16} /> Guardar</button></div>}
+      </div>
+    </div>
+  );
+}
+
 export default function ConfiguracionPage() {
-  const [tab, setTab] = useState<'tarifas' | 'correlativos' | 'pagadores'>('tarifas');
+  const [tab, setTab] = useState<'tarifas' | 'correlativos' | 'pagadores' | 'sunat'>('tarifas');
   const rol = useAuthStore(s => s.user?.role);
   const editable = puede(rol, ['GERENCIA']);
   return (
     <Page>
       <PageHeader title="Configuración" subtitle={editable ? 'Tarifario, severidades, tiempos, correlativos y pagadores' : 'Solo lectura (edita Gerencia)'} />
-      <Tabs value={tab} onChange={setTab} opciones={[{ id: 'tarifas', label: 'Tarifas y tiempos' }, { id: 'correlativos', label: 'Correlativos' }, { id: 'pagadores', label: 'Aseguradoras y flotas' }]} />
+      <Tabs value={tab} onChange={setTab} opciones={[{ id: 'tarifas', label: 'Tarifas y tiempos' }, { id: 'correlativos', label: 'Correlativos' }, { id: 'pagadores', label: 'Aseguradoras y flotas' }, { id: 'sunat', label: 'SUNAT' }]} />
       {tab === 'tarifas' && <Tarifas editable={editable} />}
       {tab === 'correlativos' && <Correlativos editable={editable} />}
       {tab === 'pagadores' && <Pagadores editable={editable} />}
+      {tab === 'sunat' && <Sunat editable={editable} />}
     </Page>
   );
 }

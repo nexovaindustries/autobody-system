@@ -19,6 +19,7 @@ Aplicadas (registro de Supabase, `supabase_migrations`):
 | 20261215 | erp_legado · erp_legado_cargar_fix | `20261215_erp_legado.sql`: esquema `legado` (no expuesto) con el backup MySQL del sistema anterior; `legado_cargar` (solo ADMIN) y `legado_resumen` |
 | 20261215 | erp_f3_plan_real · erp_f3_cuenta_caja_yape | `20261215_erp_f3_plan_real.sql`: plan de cuentas real 2022-2026 con destinos 9x/79, `cuentas_contables`, `cuenta_caja`, motor con asientos de destino y plan del año nuevo automático, `cuentas_gasto` |
 | 20261216 | erp_f3_tipos_vehiculo | `20261216_erp_tipos_vehiculo.sql`: `vehicles.tipo` acepta VAN y CAMION |
+| 20261217 | erp_f4_sunat · erp_f4_clientes_varios · erp_f4_sunat_cola | `20261217_erp_f4_sunat.sql`: detalle `invoice_items`, forma de pago/cuotas, detracción, estado SUNAT, bucket `cpe`, `emitir_comprobante` v2, cola pg_cron cada 5 min (secreto en Vault). El envío lo hace la Edge Function `supabase/functions/sunat` |
 
 Pendiente de pegar en el SQL Editor: `../pendiente/seguridad_parte_b.sql`
 (activa RLS en las tablas originales con reglas por rol, quita el acceso anónimo y borra `users.password`).
