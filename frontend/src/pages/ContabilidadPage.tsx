@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
-import { ChevronDown, ChevronRight, Lock } from 'lucide-react';
+import { ChevronDown, ChevronRight, Lock, Download } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { rpc, fecha } from '@/lib/db';
+import { rpc, fecha, leerSetting } from '@/lib/db';
 import { Page, PageHeader, Tabs, Badge, Field, Empty, SelectorMes } from '@/components/ui/kit';
 import { useAuthStore } from '@/stores/authStore';
 import { puede } from '@autobody/shared';
@@ -188,9 +188,61 @@ function Periodos() {
   );
 }
 
+const LIBROS_PLE: { codigo: string; nombre: string; detalle: string }[] = [
+  { codigo: '050100', nombre: '5.1 Libro Diario', detalle: 'Todos los asientos del mes (enero incluye la apertura).' },
+  { codigo: '050300', nombre: '5.3 Plan contable utilizado', detalle: 'Acompaña al Libro Diario.' },
+  { codigo: '060100', nombre: '6.1 Libro Mayor', detalle: 'Movimientos del mes ordenados por cuenta.' },
+];
+
+/** Libros electrónicos que genera el sistema. Ventas y compras se llevan por SIRE (SUNAT los arma desde los comprobantes). */
+function LibrosPle({ anio, mes }: { anio: number; mes: number }) {
+  const [bajando, setBajando] = useState('');
+  const { data: empresa } = useQuery({ queryKey: ['empresa'], queryFn: () => leerSetting<any>('empresa', {}) });
+  const descargar = async (codigo: string) => {
+    setBajando(codigo);
+    try {
+      const lineas: string[] = [];
+      for (let desde = 0; ; desde += 1000) {
+        const { data, error } = await supabase.rpc('ple_libro', { p_anio: anio, p_mes: mes, p_libro: codigo }).order('orden').range(desde, desde + 999);
+        if (error) throw error;
+        lineas.push(...((data as any[]) ?? []).map(r => r.linea));
+        if (!data || data.length < 1000) break;
+      }
+      // Sin tildes ni ñ: el validador PLE trabaja en ASCII
+      const texto = lineas.map(l => l.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7E]/g, ' ')).join('\r\n') + (lineas.length ? '\r\n' : '');
+      const conDatos = lineas.length ? '1' : '0';
+      const nombre = `LE${empresa?.ruc ?? '00000000000'}${anio}${String(mes).padStart(2, '0')}00${codigo}001${conDatos}11.txt`;
+      const url = URL.createObjectURL(new Blob([texto], { type: 'text/plain' }));
+      const a = document.createElement('a'); a.href = url; a.download = nombre; a.click(); URL.revokeObjectURL(url);
+      toast.success(`${nombre} · ${lineas.length} línea(s)`);
+    } catch (e: any) {
+      toast.error(e.message);
+    } finally { setBajando(''); }
+  };
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="card p-4 text-sm text-slate-600">
+        Período <b>{String(mes).padStart(2, '0')}/{anio}</b>. Archivos en el formato del PLE de SUNAT, listos para validar con el programa PLE antes de enviarlos.
+        Los registros de ventas y compras <b>no</b> se generan aquí: se llevan por SIRE, que SUNAT arma desde los comprobantes electrónicos.
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        {LIBROS_PLE.map(l => (
+          <div key={l.codigo} className="card p-4 flex flex-col gap-2">
+            <p className="font-semibold">{l.nombre}</p>
+            <p className="text-xs text-slate-500 flex-1">{l.detalle}</p>
+            <button className="btn-primary gap-2" disabled={!!bajando} onClick={() => descargar(l.codigo)}>
+              <Download size={16} /> {bajando === l.codigo ? 'Generando…' : 'Descargar .txt'}
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function ContabilidadPage() {
   const hoy = new Date();
-  const [tab, setTab] = useState<'diario' | 'balance' | 'plan' | 'periodos'>('diario');
+  const [tab, setTab] = useState<'diario' | 'balance' | 'plan' | 'periodos' | 'ple'>('diario');
   const [anio, setAnio] = useState(hoy.getFullYear());
   const [mes, setMes] = useState(hoy.getMonth() + 1);
   return (
@@ -198,11 +250,12 @@ export default function ContabilidadPage() {
       <PageHeader title="Contabilidad" subtitle="Asientos generados por ventas, compras y caja (motor único)">
         <SelectorMes anio={anio} mes={mes} onChange={(a, m) => { setAnio(a); setMes(m); }} />
       </PageHeader>
-      <Tabs value={tab} onChange={setTab} opciones={[{ id: 'diario', label: 'Libro diario' }, { id: 'balance', label: 'Balance de comprobación' }, { id: 'plan', label: 'Plan de cuentas' }, { id: 'periodos', label: 'Períodos' }]} />
+      <Tabs value={tab} onChange={setTab} opciones={[{ id: 'diario', label: 'Libro diario' }, { id: 'balance', label: 'Balance de comprobación' }, { id: 'plan', label: 'Plan de cuentas' }, { id: 'periodos', label: 'Períodos' }, { id: 'ple', label: 'Libros PLE' }]} />
       {tab === 'diario' && <Diario anio={anio} mes={mes} />}
       {tab === 'balance' && <Balance anio={anio} />}
       {tab === 'plan' && <Plan anio={anio} />}
       {tab === 'periodos' && <Periodos />}
+      {tab === 'ple' && <LibrosPle anio={anio} mes={mes} />}
     </Page>
   );
 }

@@ -9,6 +9,8 @@ import { rpc, fechaHora, TIPOS_CLIENTE, SEVERIDADES } from '@/lib/db';
 import { Page, PageHeader, Modal, Tabla, Badge, SelectorMes, rangoMes } from '@/components/ui/kit';
 import FirmaPad, { FirmaPadRef } from '@/components/ui/FirmaPad';
 import { TIPOS_VEHICULO } from '@/components/vehicle/vehicleZonesConfig';
+import { buscarPorPlaca, buscarCliente } from '@/lib/maestros';
+import HistorialAnterior from '@/components/historial/HistorialAnterior';
 import { useAuthStore } from '@/stores/authStore';
 import { puede } from '@autobody/shared';
 import clsx from 'clsx';
@@ -48,6 +50,8 @@ function NuevoIngreso({ onClose, onCreado }: { onClose: () => void; onCreado: (r
   const [traslado, setTraslado] = useState(false);
   const [obs, setObs] = useState('');
   const [inv, setInv] = useState<Record<string, ItemInv>>({});
+  const [anteriores, setAnteriores] = useState(0);
+  const [verHistorial, setVerHistorial] = useState(false);
   const firmaRecep = useRef<FirmaPadRef>(null);
   const firmaCli = useRef<FirmaPadRef>(null);
 
@@ -106,7 +110,8 @@ function NuevoIngreso({ onClose, onCreado }: { onClose: () => void; onCreado: (r
         <label className="block"><span className="label">Severidad</span>
           <select className="select" value={severidad} onChange={e => setSeveridad(e.target.value)}>{SEVERIDADES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
         <label className="block sm:col-span-2"><span className="label">Propietario / cliente *</span><input className="input" value={cliente.nombre} onChange={e => setCliente(p => ({ ...p, nombre: e.target.value }))} /></label>
-        <label className="block"><span className="label">DNI / RUC</span><input className="input" inputMode="numeric" maxLength={11} value={cliente.dni_ruc} onChange={e => setCliente(p => ({ ...p, dni_ruc: e.target.value.replace(/\D/g, '') }))} /></label>
+        <label className="block"><span className="label">DNI / RUC</span><input className="input" inputMode="numeric" maxLength={11} value={cliente.dni_ruc} onChange={e => setCliente(p => ({ ...p, dni_ruc: e.target.value.replace(/\D/g, '') }))}
+          onBlur={async () => { const c = await buscarCliente(cliente.dni_ruc); if (c) setCliente(p => ({ ...p, nombre: p.nombre || c.nombre, telefono: p.telefono || (c.telefono ?? ''), email: p.email || (c.email ?? '') })); }} /></label>
         <label className="block"><span className="label">Celular</span><input className="input" inputMode="tel" value={cliente.telefono} onChange={e => setCliente(p => ({ ...p, telefono: e.target.value }))} /></label>
         <label className="block"><span className="label">Contacto</span><input className="input" value={contacto} onChange={e => setContacto(e.target.value)} /></label>
         <label className="block"><span className="label">Correo</span><input className="input" type="email" value={cliente.email} onChange={e => setCliente(p => ({ ...p, email: e.target.value }))} /></label>
@@ -114,7 +119,17 @@ function NuevoIngreso({ onClose, onCreado }: { onClose: () => void; onCreado: (r
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 mt-3">
-        <label className="block"><span className="label">Placa *</span><input className="input font-mono uppercase" value={vehiculo.placa} onChange={e => setVehiculo(p => ({ ...p, placa: e.target.value.toUpperCase() }))} /></label>
+        <label className="block"><span className="label">Placa *</span><input className="input font-mono uppercase" value={vehiculo.placa} onChange={e => setVehiculo(p => ({ ...p, placa: e.target.value.toUpperCase() }))}
+          onBlur={async () => {
+            const r = await buscarPorPlaca(vehiculo.placa);
+            if (!r) return;
+            if (r.vehiculo) setVehiculo(p => ({ ...p, marca: p.marca || r.vehiculo!.marca, modelo: p.modelo || r.vehiculo!.modelo, anio: p.anio || (r.vehiculo!.anio ? String(r.vehiculo!.anio) : ''),
+              color: p.color || (r.vehiculo!.color ?? ''), tipo: r.vehiculo!.tipo || p.tipo }));
+            if (r.cliente) setCliente(p => p.nombre ? p : { nombre: r.cliente!.nombre, dni_ruc: r.cliente!.dni_ruc ?? '', telefono: r.cliente!.telefono ?? '', email: r.cliente!.email ?? '' });
+            setAnteriores(r.anteriores);
+          }} />
+          {anteriores > 0 && <button type="button" className="text-[11px] text-brand-700 font-semibold mt-1" onClick={() => setVerHistorial(true)}>{anteriores} proforma(s) anteriores</button>}
+        </label>
         <label className="block"><span className="label">Tipo</span><select className="select" value={vehiculo.tipo} onChange={e => setVehiculo(p => ({ ...p, tipo: e.target.value }))}>{TIPOS_VEHICULO.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}</select></label>
         <label className="block"><span className="label">Marca</span><input className="input" value={vehiculo.marca} onChange={e => setVehiculo(p => ({ ...p, marca: e.target.value }))} /></label>
         <label className="block"><span className="label">Modelo</span><input className="input" value={vehiculo.modelo} onChange={e => setVehiculo(p => ({ ...p, modelo: e.target.value }))} /></label>
@@ -162,6 +177,7 @@ function NuevoIngreso({ onClose, onCreado }: { onClose: () => void; onCreado: (r
         <FirmaPad ref={firmaCli} titulo="Firma del cliente" />
       </div>
 
+      {verHistorial && <HistorialAnterior busquedaInicial={vehiculo.placa} onClose={() => setVerHistorial(false)} />}
       <div className="flex justify-end gap-2 mt-5">
         <button type="button" className="btn-secondary" onClick={onClose}>Cancelar</button>
         <button type="button" className="btn-primary" disabled={mutation.isPending} onClick={() => mutation.mutate()}>

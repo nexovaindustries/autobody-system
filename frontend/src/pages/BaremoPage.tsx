@@ -1,3 +1,4 @@
+import ConceptosAnteriores from '@/components/historial/ConceptosAnteriores';
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
@@ -129,6 +130,7 @@ export default function BaremoPage() {
         Valores en horas (0.5 = media hora). Los de referencia son un punto de partida: ajústalos a la tabla
         oficial que use el taller o la aseguradora.
       </p>
+      <ConceptosAnteriores />
     </div>
   );
 }

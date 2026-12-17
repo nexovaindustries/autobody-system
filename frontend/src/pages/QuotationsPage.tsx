@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, Printer, CheckCircle, Clock, Search } from 'lucide-react';
+import { Plus, Printer, CheckCircle, Clock, Search, History } from 'lucide-react';
 import { api } from '@/lib/api';
 import QuotationForm from '@/components/quotation/QuotationForm';
 import PrintQuotation from '@/components/quotation/PrintQuotation';
+import HistorialAnterior from '@/components/historial/HistorialAnterior';
 import { simboloMoneda } from '@/lib/moneda';
 import { useAuthStore } from '@/stores/authStore';
 import { puede, ROLES_COMERCIALES } from '@autobody/shared';
@@ -13,6 +14,7 @@ import clsx from 'clsx';
 import { toast } from 'react-hot-toast';
 
 export default function QuotationsPage() {
+  const [historial, setHistorial] = useState(false);
   const rol = useAuthStore(st => st.user?.role);
   const comercial = puede(rol, ROLES_COMERCIALES);
   // ?checkin=<id> abre el formulario precargado desde un ingreso (Recepción)
@@ -107,12 +109,19 @@ export default function QuotationsPage() {
           <h1 className="text-2xl font-bold text-slate-800">Proformas</h1>
           <p className="text-slate-500 text-sm mt-1">{data?.data?.total ?? 0} proformas en total</p>
         </div>
-        {comercial && (
-          <button onClick={() => setShowForm(true)} className="btn-primary gap-2">
-            <Plus size={16} />
-            Nueva Proforma
+        <div className="flex gap-2">
+          <button onClick={() => setHistorial(true)} className="btn-secondary gap-2" title="Proformas del sistema anterior">
+            <History size={16} />
+            <span className="hidden sm:inline">Sistema anterior</span>
           </button>
-        )}
+          {comercial && (
+            <button onClick={() => setShowForm(true)} className="btn-primary gap-2">
+              <Plus size={16} />
+              Nueva Proforma
+            </button>
+          )}
+        </div>
+        {historial && <HistorialAnterior onClose={() => setHistorial(false)} />}
       </div>
 
       <div className="flex gap-3 mb-4">

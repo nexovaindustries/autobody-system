@@ -256,7 +256,7 @@ export default function OrderList() {
               {orders.map(order => {
                 const stage = ORDER_STATUS_TO_STAGE[order.status];
                 return (
-                  <tr key={order.id} className="table-row">
+                  <tr key={order.id} className="table-row cursor-pointer" onClick={() => setSelectedOrder(order)}>
                     <td className="px-4 py-3">
                       <span className="font-mono text-brand-600 font-semibold">{(order as any).numero_ot ?? '—'}</span><span className="block text-[11px] text-slate-400 font-mono">{order.codigoSeguimiento}</span>
                     </td>
@@ -282,7 +282,7 @@ export default function OrderList() {
                     </td>
                     <td className="px-4 py-3">
                       <button
-                        onClick={() => setSelectedOrder(order)}
+                        onClick={e => { e.stopPropagation(); setSelectedOrder(order); }}
                         className="btn-ghost p-2 rounded-lg text-slate-500 hover:text-brand-700"
                       >
                         <ChevronRight size={16} />

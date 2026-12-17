@@ -9,6 +9,7 @@ import VehicleDiagram from '../vehicle/VehicleDiagram';
 import HeavyVehicleDiagram from '../vehicle/HeavyVehicleDiagram';
 import ZonePanel from '../vehicle/ZonePanel';
 import { ZONE_BY_ID, ZONES_BY_VIEW, TIPOS_VEHICULO, TipoVehiculo, zonasDeLista } from '../vehicle/vehicleZonesConfig';
+import { buscarPorPlaca } from '@/lib/maestros';
 import { Baremo, DEFAULT_BAREMO, horasPara, redondear2, NivelDanio, categoriaDe, CATS_MECANICA, panosPara, OPCIONES_PANOS } from '@/lib/baremo';
 import { comprimirImagen, formatoKB } from '@/lib/imagenes';
 import { simboloMoneda } from '@/lib/moneda';
@@ -454,7 +455,19 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mt-3">
           <label className="block"><span className="label">Placa *</span>
-            <input className="input font-mono uppercase" value={vehiculo.placa} onChange={e => setVehiculo(p => ({ ...p, placa: e.target.value.toUpperCase() }))} /></label>
+            <input className="input font-mono uppercase" value={vehiculo.placa} onChange={e => setVehiculo(p => ({ ...p, placa: e.target.value.toUpperCase() }))}
+              onBlur={async () => {
+                if (checkinId) return;
+                const r = await buscarPorPlaca(vehiculo.placa);
+                if (!r) return;
+                if (r.vehiculo) {
+                  setVehiculo(p => ({ ...p, marca: p.marca || r.vehiculo!.marca, modelo: p.modelo || r.vehiculo!.modelo, anio: p.anio || (r.vehiculo!.anio ? String(r.vehiculo!.anio) : ''),
+                    color: p.color || (r.vehiculo!.color ?? ''), kilometraje: p.kilometraje || (r.vehiculo!.kilometraje ? String(r.vehiculo!.kilometraje) : '') }));
+                  if (r.vehiculo.tipo) setTipoVehiculo(r.vehiculo.tipo as TipoVehiculo);
+                }
+                if (r.cliente) setCliente(p => p.nombre ? p : { nombre: r.cliente!.nombre, dni_ruc: r.cliente!.dni_ruc ?? '', telefono: r.cliente!.telefono ?? '', email: r.cliente!.email ?? '' });
+                if (r.anteriores) toast(`${r.anteriores} proforma(s) de esta placa en el sistema anterior (Proformas → Sistema anterior)`, { icon: '🗂️' });
+              }} /></label>
           <label className="block"><span className="label">Marca *</span>
             <input className="input" value={vehiculo.marca} onChange={e => setVehiculo(p => ({ ...p, marca: e.target.value }))} /></label>
           <label className="block"><span className="label">Modelo *</span>

@@ -128,12 +128,81 @@ function EstadoComercial({ order, onClose }: { order: any; onClose: () => void }
   );
 }
 
+const GRUPOS_INV: Record<string, string> = { EXTERIOR: 'Exteriores', INTERIOR: 'Interior', MOTOR: 'Motor', VARIOS: 'Varios' };
+
+/** Inventario y estado del vehículo al ingresar (AB-OP-F-01), registrado en Recepción. */
+function Ingreso({ order }: { order: any }) {
+  const { data, isLoading } = useQuery({
+    queryKey: ['ingreso-orden', order.id],
+    queryFn: async () => {
+      let q = supabase.from('vehicle_checkins').select('*, items:checkin_items(grupo, item, presente, cantidad, nota)').order('fecha', { ascending: false }).limit(1);
+      q = order.numero_ot ? q.or(`orden_id.eq.${order.id},numero_ot.eq.${order.numero_ot}`) : q.eq('orden_id', order.id);
+      const { data: ck } = await q.maybeSingle();
+      if (!ck) return null;
+      const firmas = await Promise.all([ck.firma_recepcionista_path, ck.firma_cliente_path].map(async p =>
+        p ? (await supabase.storage.from('firmas').createSignedUrl(p, 600)).data?.signedUrl ?? null : null));
+      return { ck, firmas };
+    },
+  });
+  if (isLoading) return <p className="text-sm text-slate-500 py-6 text-center">Cargando…</p>;
+  if (!data) return <p className="text-sm text-slate-500 py-6 text-center">Esta O.T. no tiene ingreso registrado. El inventario se toma en Recepción → Nuevo ingreso (AB-OP-F-01).</p>;
+  const { ck, firmas } = data;
+  const items: any[] = ck.items ?? [];
+  return (
+    <div className="flex flex-col gap-3 text-sm">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <p><span className="label block">Ingreso</span>{new Date(ck.fecha).toLocaleString('es-PE', { dateStyle: 'short', timeStyle: 'short' })}</p>
+        <p><span className="label block">Kilometraje</span>{ck.kilometraje ?? '-'}</p>
+        <p><span className="label block">Combustible</span>{ck.combustible ?? '-'}</p>
+        <p><span className="label block">Traslado</span>{ck.autoriza_traslado ? 'Autorizado' : 'No'}</p>
+        {ck.severidad && <p><span className="label block">Severidad</span>{ck.severidad}</p>}
+        {ck.tipo_servicio && <p className="col-span-3"><span className="label block">Servicio</span>{ck.tipo_servicio}</p>}
+      </div>
+      {ck.observaciones && <p><span className="label block">Observaciones / daños visibles</span>{ck.observaciones}</p>}
+      {items.length ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {Object.entries(GRUPOS_INV).map(([g, titulo]) => {
+            const lista = items.filter(i => i.grupo === g);
+            if (!lista.length) return null;
+            return (
+              <div key={g} className="border border-surface-700 rounded-lg">
+                <p className="bg-surface-800 px-3 py-1.5 text-xs font-bold uppercase">{titulo}</p>
+                {lista.map(i => (
+                  <div key={i.item} className="flex items-center gap-2 px-3 py-1 border-t border-surface-750">
+                    <span className="flex-1">{i.item}</span>
+                    {i.cantidad != null && <span className="text-xs text-slate-500">x{i.cantidad}</span>}
+                    {i.presente === true && <Badge tono="verde">Sí</Badge>}
+                    {i.presente === false && <Badge tono="rojo">No</Badge>}
+                  </div>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      ) : <p className="text-slate-500">El ingreso no tiene ítems de inventario marcados.</p>}
+      {(firmas[0] || firmas[1]) && (
+        <div className="grid grid-cols-2 gap-3">
+          {['Recepcionista', 'Cliente'].map((t, i) => (
+            <div key={t} className="border border-surface-700 rounded-lg p-2 text-center">
+              {firmas[i] ? <img src={firmas[i]!} alt={`Firma ${t}`} className="h-20 mx-auto object-contain" /> : <div className="h-20" />}
+              <p className="text-xs text-slate-500">Firma {t.toLowerCase()}</p>
+            </div>
+          ))}
+        </div>
+      )}
+      <p className="text-xs text-slate-500">Para imprimir el AB-OP-F-01, use Recepción → el ingreso → Imprimir.</p>
+    </div>
+  );
+}
+
 export default function OrderModal({ order, onClose }: { order: any; onClose: () => void }) {
-  const [tab, setTab] = useState<'produccion' | 'estado'>('produccion');
+  const [tab, setTab] = useState<'produccion' | 'ingreso' | 'estado'>('produccion');
   return (
     <Modal title={`O.T. ${order.numero_ot ?? '—'} · ${order.vehiculo?.placa} · ${order.cliente?.nombre}`} onClose={onClose}>
-      <Tabs value={tab} onChange={setTab} opciones={[{ id: 'produccion', label: 'Producción' }, { id: 'estado', label: 'Estado y portal' }]} />
-      {tab === 'produccion' ? <Produccion order={order} /> : <EstadoComercial order={order} onClose={onClose} />}
+      <Tabs value={tab} onChange={setTab} opciones={[{ id: 'produccion', label: 'Producción' }, { id: 'ingreso', label: 'Ingreso e inventario' }, { id: 'estado', label: 'Estado y portal' }]} />
+      {tab === 'produccion' && <Produccion order={order} />}
+      {tab === 'ingreso' && <Ingreso order={order} />}
+      {tab === 'estado' && <EstadoComercial order={order} onClose={onClose} />}
     </Modal>
   );
 }
