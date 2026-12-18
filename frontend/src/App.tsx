@@ -14,6 +14,8 @@ const PostventaPage = lazy(() => import('./pages/PostventaPage'));
 const CajaPage = lazy(() => import('./pages/CajaPage'));
 const ComprobantesPage = lazy(() => import('./pages/ComprobantesPage'));
 const ComprasPage = lazy(() => import('./pages/ComprasPage'));
+const AlmacenPage = lazy(() => import('./pages/AlmacenPage'));
+const ProveedoresPage = lazy(() => import('./pages/ProveedoresPage'));
 const ContabilidadPage = lazy(() => import('./pages/ContabilidadPage'));
 const PersonalPage = lazy(() => import('./pages/PersonalPage'));
 const BaremoPage = lazy(() => import('./pages/BaremoPage'));
@@ -40,6 +42,8 @@ export default function App() {
         <Route path="caja" element={S(<CajaPage />)} />
         <Route path="comprobantes" element={S(<ComprobantesPage />)} />
         <Route path="compras" element={S(<ComprasPage />)} />
+        <Route path="almacen" element={S(<AlmacenPage />)} />
+        <Route path="proveedores" element={S(<ProveedoresPage />)} />
         <Route path="contabilidad" element={S(<ContabilidadPage />)} />
         <Route path="personal" element={S(<PersonalPage />)} />
         <Route path="baremo" element={S(<BaremoPage />)} />

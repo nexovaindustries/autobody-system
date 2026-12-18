@@ -33,7 +33,13 @@ export const hoyLima = () => new Date(Date.now() - 5 * 3600 * 1000).toISOString(
 export const dinero = (n: number | string | null | undefined, moneda?: string | null) =>
   `${moneda === 'USD' ? 'US$' : 'S/.'} ${Number(n || 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-export const fecha = (d?: string | null) => (d ? new Date(d).toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: '2-digit' }) : '—');
+// Una fecha sin hora (AAAA-MM-DD) se muestra tal cual: con new Date() se leería como medianoche UTC y en Lima saldría el día anterior.
+export const fecha = (d?: string | null) => {
+  if (!d) return '—';
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d);
+  if (m) return `${m[3]}/${m[2]}/${m[1].slice(2)}`;
+  return new Date(d).toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'America/Lima' });
+};
 export const fechaHora = (d?: string | null) =>
   d ? new Date(d).toLocaleString('es-PE', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
 

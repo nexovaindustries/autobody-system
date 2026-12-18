@@ -277,10 +277,32 @@ export function construirXml(e: Empresa, c: Comprobante): string {
 // ───────────────────────── Certificado y firma ─────────────────────────
 export interface Certificado { llave: any; certB64: string; sujeto: string; vence: Date }
 
+/** Abre el .pfx tolerando lo que suele colarse al copiarlo: cabeceras "-----BEGIN …-----" (certutil),
+ *  prefijos como "data:…;base64,", doble base64 y bytes de relleno al final. */
+function abrirPfx(texto: string, clave: string): any {
+  const b64 = (s: string) => s.replace(/-----[^-]+-----/g, '').replace(/^data:[^,]*,/i, '').replace(/[^A-Za-z0-9+/=]/g, '');
+  const limpio = b64(texto.trim());
+  const candidatos = [limpio];
+  const ini = limpio.indexOf('MII');
+  if (ini > 0) candidatos.push(limpio.slice(ini));
+  let ultimo = '';
+  for (const c of candidatos) {
+    let der = forge.util.decode64(c);
+    if (der.charCodeAt(0) !== 0x30 && /^[A-Za-z0-9+/=\s]+$/.test(der.slice(0, 200))) der = forge.util.decode64(b64(der));
+    try {
+      return forge.pkcs12.pkcs12FromAsn1(forge.asn1.fromDer(der, { parseAllBytes: false }), false, clave);
+    } catch (e) {
+      ultimo = (e as Error).message;
+      if (/password|MAC|decrypt/i.test(ultimo)) throw new Error('La clave del certificado (SUNAT_PFX_CLAVE) no corresponde al .pfx');
+    }
+  }
+  throw new Error(`SUNAT_PFX_BASE64 no es un .pfx en base64: ${texto.length} caracteres, empieza con "${limpio.slice(0, 4)}" ` +
+    `y termina con "${limpio.slice(-2)}" (un .pfx suele empezar con "MII"). Detalle: ${ultimo}`);
+}
+
 /** Lee el .pfx (incluye el formato antiguo RC2-40 / 3DES que usan los certificados SUNAT). */
 export function leerPfx(pfxBase64: string, clave: string): Certificado {
-  const der = forge.util.decode64(pfxBase64.replace(/\s/g, ''));
-  const p12 = forge.pkcs12.pkcs12FromAsn1(forge.asn1.fromDer(der), false, clave);
+  const p12 = abrirPfx(pfxBase64, clave);
   const llaves = [
     ...(p12.getBags({ bagType: forge.pki.oids.pkcs8ShroudedKeyBag })[forge.pki.oids.pkcs8ShroudedKeyBag] ?? []),
     ...(p12.getBags({ bagType: forge.pki.oids.keyBag })[forge.pki.oids.keyBag] ?? []),

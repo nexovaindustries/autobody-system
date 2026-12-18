@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, FileText, ClipboardList, Users, LogOut, Wrench, Timer, CarFront, Wallet, Receipt, ShoppingCart,
-  BookOpen, ParkingSquare, Smile, Contact, Settings, MoreHorizontal, X,
+  BookOpen, ParkingSquare, Smile, Contact, Settings, MoreHorizontal, X, Warehouse, Building2,
 } from 'lucide-react';
 import { useAuthStore } from '@/stores/authStore';
 import clsx from 'clsx';
@@ -17,6 +17,7 @@ export const GRUPOS: { titulo: string; items: Item[] }[] = [
       { to: '/app/recepcion', icon: CarFront, label: 'Recepción' },
       { to: '/app/cotizaciones', icon: FileText, label: 'Proformas' },
       { to: '/app/ordenes', icon: ClipboardList, label: 'Órdenes' },
+      { to: '/app/almacen', icon: Warehouse, label: 'Almacén', roles: ['CONTABILIDAD', 'VENTAS', 'RECEPCIONISTA', 'TECNICO', 'GERENCIA'] },
       { to: '/app/guardiania', icon: ParkingSquare, label: 'Guardianía' },
       { to: '/app/postventa', icon: Smile, label: 'Post-venta' },
     ],
@@ -26,6 +27,7 @@ export const GRUPOS: { titulo: string; items: Item[] }[] = [
       { to: '/app/caja', icon: Wallet, label: 'Caja', roles: ['CONTABILIDAD', 'VENTAS', 'RECEPCIONISTA', 'GERENCIA'] },
       { to: '/app/comprobantes', icon: Receipt, label: 'Comprobantes', roles: ['CONTABILIDAD', 'VENTAS', 'RECEPCIONISTA', 'GERENCIA'] },
       { to: '/app/compras', icon: ShoppingCart, label: 'Compras', roles: ['CONTABILIDAD', 'VENTAS', 'GERENCIA'] },
+      { to: '/app/proveedores', icon: Building2, label: 'Proveedores', roles: ['CONTABILIDAD', 'VENTAS', 'GERENCIA'] },
       { to: '/app/contabilidad', icon: BookOpen, label: 'Contabilidad', roles: ['CONTABILIDAD', 'GERENCIA'] },
     ],
   },

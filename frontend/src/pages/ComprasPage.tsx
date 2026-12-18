@@ -4,7 +4,7 @@ import { toast } from 'react-hot-toast';
 import { Plus, Trash2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { rpc, dinero, fecha, hoyLima } from '@/lib/db';
-import { Page, PageHeader, Modal, Tabla, Badge, Field, SelectorMes, Tabs } from '@/components/ui/kit';
+import { Page, PageHeader, Modal, Tabla, Badge, Field, SelectorMes } from '@/components/ui/kit';
 import { useAuthStore } from '@/stores/authStore';
 import { puede } from '@autobody/shared';
 
@@ -77,43 +77,14 @@ function NuevaCompra({ onClose }: { onClose: () => void }) {
   );
 }
 
-function Inventario() {
-  const qc = useQueryClient();
-  const [nueva, setNueva] = useState({ codigo: '', descripcion: '', unidad: 'UND', marca: '' });
-  const { data: inv = [] } = useQuery({ queryKey: ['inventario'], queryFn: async () => (await supabase.from('inventario').select('*').order('descripcion')).data ?? [] });
-  const crear = useMutation({
-    mutationFn: async () => { const { error } = await supabase.from('parts').insert({ ...nueva, codigo: nueva.codigo || null, marca: nueva.marca || null }); if (error) throw error; },
-    onSuccess: () => { toast.success('Repuesto creado'); setNueva({ codigo: '', descripcion: '', unidad: 'UND', marca: '' }); qc.invalidateQueries({ queryKey: ['inventario'] }); qc.invalidateQueries({ queryKey: ['partes'] }); },
-    onError: (e: any) => toast.error(e.message),
-  });
-  return (
-    <>
-      <div className="card p-4 mb-4 grid grid-cols-1 sm:grid-cols-5 gap-2 items-end">
-        <Field label="Código"><input className="input" value={nueva.codigo} onChange={e => setNueva({ ...nueva, codigo: e.target.value })} /></Field>
-        <Field label="Descripción" className="sm:col-span-2"><input className="input" value={nueva.descripcion} onChange={e => setNueva({ ...nueva, descripcion: e.target.value })} /></Field>
-        <Field label="Unidad"><input className="input" value={nueva.unidad} onChange={e => setNueva({ ...nueva, unidad: e.target.value.toUpperCase() })} /></Field>
-        <button className="btn-primary" disabled={!nueva.descripcion || crear.isPending} onClick={() => crear.mutate()}>Agregar repuesto</button>
-      </div>
-      <Tabla filas={inv as any[]} clave={(p: any) => p.id} vacio="Sin repuestos en el catálogo"
-        columnas={[
-          { titulo: 'Código', celda: (p: any) => <span className="font-mono text-xs">{p.codigo ?? '—'}</span> },
-          { titulo: 'Repuesto', celda: (p: any) => p.descripcion },
-          { titulo: 'Unidad', celda: (p: any) => p.unidad },
-          { titulo: 'Stock', celda: (p: any) => <span className={Number(p.stock) <= Number(p.stock_minimo) ? 'text-red-600 font-bold' : 'font-semibold'}>{Number(p.stock)}</span>, className: 'text-right' },
-        ]} />
-    </>
-  );
-}
-
 export default function ComprasPage() {
   const hoy = new Date();
-  const [tab, setTab] = useState<'compras' | 'inventario'>('compras');
   const [anio, setAnio] = useState(hoy.getFullYear());
   const [mes, setMes] = useState(hoy.getMonth() + 1);
   const [nuevo, setNuevo] = useState(false);
   const rol = useAuthStore(s => s.user?.role);
   const { data: filas = [] } = useQuery({
-    queryKey: ['compras', anio, mes], enabled: tab === 'compras',
+    queryKey: ['compras', anio, mes],
     queryFn: async () => {
       const ini = `${anio}-${String(mes).padStart(2, '0')}-01`;
       const fin = mes === 12 ? `${anio + 1}-01-01` : `${anio}-${String(mes + 1).padStart(2, '0')}-01`;
@@ -122,12 +93,10 @@ export default function ComprasPage() {
   });
   return (
     <Page>
-      <PageHeader title="Compras e inventario" subtitle="Registro de compras (SUNAT 8.1) y stock de repuestos">
-        {tab === 'compras' && <SelectorMes anio={anio} mes={mes} onChange={(a, m) => { setAnio(a); setMes(m); }} />}
-        {tab === 'compras' && puede(rol, ['CONTABILIDAD']) && <button className="btn-primary gap-2" onClick={() => setNuevo(true)}><Plus size={16} /> Registrar compra</button>}
+      <PageHeader title="Compras" subtitle="Registro de compras (SUNAT 8.1). Los repuestos del catálogo entran solos al Almacén.">
+        <SelectorMes anio={anio} mes={mes} onChange={(a, m) => { setAnio(a); setMes(m); }} />
+        {puede(rol, ['CONTABILIDAD']) && <button className="btn-primary gap-2" onClick={() => setNuevo(true)}><Plus size={16} /> Registrar compra</button>}
       </PageHeader>
-      <Tabs value={tab} onChange={setTab} opciones={[{ id: 'compras', label: 'Compras' }, { id: 'inventario', label: 'Inventario' }]} />
-      {tab === 'compras' ? (
         <Tabla filas={filas as any[]} clave={(c: any) => c.id} vacio="Sin compras en el mes"
           columnas={[
             { titulo: 'Fecha', celda: (c: any) => fecha(c.fecha_emision) },
@@ -139,7 +108,6 @@ export default function ComprasPage() {
             { titulo: 'Total', celda: (c: any) => <span className="font-mono font-semibold">{dinero(c.total, c.moneda)}</span>, className: 'text-right' },
             { titulo: 'Estado', celda: (c: any) => <Badge tono={c.estado === 'ANULADA' ? 'rojo' : 'verde'}>{c.estado}</Badge> },
           ]} />
-      ) : <Inventario />}
       {nuevo && <NuevaCompra onClose={() => setNuevo(false)} />}
     </Page>
   );
