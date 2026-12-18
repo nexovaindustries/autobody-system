@@ -117,6 +117,10 @@ export default function PrintPresupuesto({ q }: { q: any }) {
 
       <table className="w-full border-collapse mt-3">
         <tbody>
+          {Number(q.descuento) > 0 && <>
+            <tr><td className="w-2/3" /><td className={td + ' font-semibold text-right'}>Sub Total</td><td className={td + ' text-right font-mono'}>{sim} {f2(Number(q.subtotal) + Number(q.descuento))}</td></tr>
+            <tr><td /><td className={td + ' font-semibold text-right'}>Dscto. corporativo {Number(q.descuento_pct)}%</td><td className={td + ' text-right font-mono'}>− {sim} {f2(q.descuento)}</td></tr>
+          </>}
           <tr><td className="w-2/3" /><td className={td + ' font-semibold text-right'}>Valor Venta</td><td className={td + ' text-right font-mono'}>{sim} {f2(q.subtotal)}</td></tr>
           <tr><td /><td className={td + ' font-semibold text-right'}>IGV</td><td className={td + ' text-right font-mono'}>{sim} {f2(q.igv)}</td></tr>
           <tr><td className="text-[10px] italic pr-2">Los montos están expresados en {usd ? 'dólares' : 'soles'} + IGV{usd && Number(q.tipoCambio) > 0 ? ` · T.C. ref. S/. ${Number(q.tipoCambio).toFixed(3)}` : ''}</td>

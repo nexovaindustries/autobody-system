@@ -57,14 +57,20 @@ export const SEVERIDADES = [
 ] as const;
 
 export interface Tarifa { moneda: 'PEN' | 'USD'; pano: number; hora: number }
-export type Tarifario = Record<'SEGURO' | 'RENTING' | 'MINERIA' | 'PARTICULAR', Tarifa> & { tope_panos_liviano: number };
+export type Tarifario = Record<'SEGURO' | 'RENTING' | 'MINERIA' | 'PARTICULAR', Tarifa> & { tope_panos_liviano: number; descuento_corporativo_pct?: number };
 export const TARIFARIO_DEFECTO: Tarifario = {
   SEGURO: { moneda: 'USD', pano: 65, hora: 15 },
   RENTING: { moneda: 'PEN', pano: 300, hora: 50 },
   MINERIA: { moneda: 'PEN', pano: 300, hora: 50 },
   PARTICULAR: { moneda: 'PEN', pano: 300, hora: 50 },
   tope_panos_liviano: 8,
+  descuento_corporativo_pct: 5,
 };
+
+/** Metas mensuales del dashboard gerencial (en soles). */
+export interface Metas { ventas_mes: number; ebitda_pct: number; costo_variable_pct: number; costo_fijo_mes: number; facturas_mes: number }
+// Punto de partida: promedio mensual real de 2025 (ventas 213,937 · costo variable 54.8% · costo fijo 77,148 · 114 facturas)
+export const METAS_DEFECTO: Metas = { ventas_mes: 225000, ebitda_pct: 12, costo_variable_pct: 55, costo_fijo_mes: 77000, facturas_mes: 115 };
 export type Severidades = Record<'LEVE' | 'MEDIO' | 'FUERTE', { fotos: number; dias_evaluacion: number }>;
 export const SEVERIDADES_DEFECTO: Severidades = {
   LEVE: { fotos: 20, dias_evaluacion: 1 }, MEDIO: { fotos: 35, dias_evaluacion: 1 }, FUERTE: { fotos: 70, dias_evaluacion: 2 },

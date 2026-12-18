@@ -94,7 +94,7 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
 
   const { data: pagadores = [] } = useQuery({
     queryKey: ['pagadores'],
-    queryFn: async () => (await supabase.from('pagadores').select('id, nombre, tipo').eq('activo', true).order('nombre')).data ?? [],
+    queryFn: async () => (await supabase.from('pagadores').select('id, nombre, tipo, moneda, tarifa_pano, tarifa_hora').eq('activo', true).order('nombre')).data ?? [],
   });
   const { data: ingresos = [] } = useQuery({
     queryKey: ['ingresos-sin-proforma'],
@@ -129,6 +129,7 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
   const [diasTrabajo, setDiasTrabajo] = useState<number | string>('');
   const [notas, setNotas] = useState('');
   const [validez, setValidez] = useState(15);
+  const [descCorp, setDescCorp] = useState(false);
 
   // ─── Piezas del diagrama → líneas ───
   const [activeZone, setActiveZone] = useState<string | null>(null);
@@ -144,8 +145,11 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
   const [lineas, setLineas] = useState<Linea[]>([]);
 
   // Tarifas y moneda según el tipo de cliente
-  const aplicarTarifa = (t: TipoCliente) => {
-    const tf = tarifario[t] ?? TARIFARIO_DEFECTO[t];
+  // Tarifa del tipo de cliente; si la aseguradora / flota tiene precios propios (Configuración), mandan esos
+  const aplicarTarifa = (t: TipoCliente, pagador?: string) => {
+    const base = tarifario[t] ?? TARIFARIO_DEFECTO[t];
+    const pg: any = pagador ? (pagadores as any[]).find(p => p.nombre === pagador) : null;
+    const tf = { moneda: pg?.moneda || base.moneda, pano: pg?.tarifa_pano != null ? Number(pg.tarifa_pano) : base.pano, hora: pg?.tarifa_hora != null ? Number(pg.tarifa_hora) : base.hora };
     setMoneda(tf.moneda); setTarifaPano(tf.pano); setTarifaHora(tf.hora);
     setLineas(prev => prev.map(l =>
       l.seccion === 'PINTURA' ? { ...l, costo_unitario: panoCon(tf.pano) }
@@ -169,7 +173,7 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
     setVehiculo({ placa: ck.vehiculo?.placa ?? '', marca: ck.vehiculo?.marca ?? '', modelo: ck.vehiculo?.modelo ?? '',
       anio: ck.vehiculo?.anio ? String(ck.vehiculo.anio) : '', color: ck.vehiculo?.color ?? '', kilometraje: ck.kilometraje ? String(ck.kilometraje) : '' });
     setTipoVehiculo((ck.vehiculo?.tipo as TipoVehiculo) || 'LIVIANO');
-    if (ck.tipo_cliente) { setTipoCliente(ck.tipo_cliente); aplicarTarifa(ck.tipo_cliente); }
+    if (ck.tipo_cliente) { setTipoCliente(ck.tipo_cliente); aplicarTarifa(ck.tipo_cliente, ck.aseguradora); }
     setAseguradora(ck.aseguradora || (ck.tipo_cliente === 'PARTICULAR' ? 'Particular' : ''));
     setEmpresaFlota(ck.empresa_flota ?? ''); setContacto(ck.contacto ?? '');
     if (ck.severidad) setSeveridad(ck.severidad);
@@ -312,7 +316,10 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
   // ─── Totales y tiempos ───
   const porSeccion = (s: Seccion) => lineas.filter(l => l.seccion === s);
   const subSeccion = (s: Seccion) => redondear2(porSeccion(s).reduce((a, l) => a + totalLinea(l), 0));
-  const valorVenta = redondear2(SECCIONES.reduce((a, s) => a + subSeccion(s.id), 0));
+  const valorBruto = redondear2(SECCIONES.reduce((a, s) => a + subSeccion(s.id), 0));
+  const pctCorp = Number(tarifario.descuento_corporativo_pct ?? 5);
+  const descuento = descCorp ? redondear2(valorBruto * pctCorp / 100) : 0;
+  const valorVenta = redondear2(valorBruto - descuento);
   const igv = redondear2(valorVenta * IGV);
   const total = redondear2(valorVenta + igv);
   const totalPanos = porSeccion('PINTURA').reduce((a, l) => a + n(l.panos), 0);
@@ -380,7 +387,7 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
       tipo_cliente: tipoCliente, aseguradora: aseguradora || 'Particular', empresa_flota: empresaFlota || undefined,
       contacto: contacto || undefined, numeroSiniestro: siniestro || undefined, severidad,
       moneda, tipoCambio: n(tipoCambio) > 0 ? n(tipoCambio) : undefined,
-      tarifa_pano: n(tarifaPano), tipo_pintura: tipoPintura, tarifa_hora: n(tarifaHora), valorHora: n(tarifaHora),
+      tarifa_pano: n(tarifaPano), tipo_pintura: tipoPintura, descuento_pct: descCorp ? pctCorp : 0, tarifa_hora: n(tarifaHora), valorHora: n(tarifaHora),
       origen_repuestos: origenRep, dias_repuestos: n(diasRep), dias_mecanico: hayMecanica ? n(diasMec) : 0, dias_trabajo: diasTrabajoEf,
       notas: notas || undefined, validezDias: validez,
       items: lineas.map(l => ({
@@ -428,7 +435,7 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
             {tipoCliente === 'PARTICULAR'
               ? <input className="input" value="Particular" disabled />
               : (
-                <select className="select" value={aseguradora} onChange={e => setAseguradora(e.target.value)}>
+                <select className="select" value={aseguradora} onChange={e => { setAseguradora(e.target.value); aplicarTarifa(tipoCliente, e.target.value); }}>
                   <option value="">Elegir…</option>
                   {pagadoresTipo.map((p: any) => <option key={p.id} value={p.nombre}>{p.nombre}</option>)}
                 </select>
@@ -645,6 +652,13 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
         <div className="flex justify-end">
           <div className="w-72 space-y-1.5 text-sm">
             <div className="flex justify-between text-slate-500"><span>Paños / horas</span><span className="font-mono">{totalPanos.toFixed(2)} · {totalHoras.toFixed(1)} h</span></div>
+            <label className="flex items-center justify-between gap-2 text-slate-600 cursor-pointer min-h-[36px]">
+              <span className="flex items-center gap-2"><input type="checkbox" className="w-4 h-4" checked={descCorp} onChange={e => setDescCorp(e.target.checked)} /> Descuento corporativo {pctCorp}%</span>
+            </label>
+            {descCorp && <>
+              <div className="flex justify-between text-slate-500"><span>Sub total</span><span className="font-mono">{simbolo} {valorBruto.toFixed(2)}</span></div>
+              <div className="flex justify-between text-green-700"><span>Descuento {pctCorp}%</span><span className="font-mono">− {simbolo} {descuento.toFixed(2)}</span></div>
+            </>}
             <div className="flex justify-between text-slate-500"><span>Valor venta</span><span className="font-mono">{simbolo} {valorVenta.toFixed(2)}</span></div>
             <div className="flex justify-between text-slate-500"><span>IGV 18%</span><span className="font-mono">{simbolo} {igv.toFixed(2)}</span></div>
             <div className="flex justify-between font-bold text-lg border-t border-surface-700 pt-1.5"><span>Precio venta</span><span className="font-mono text-brand-600">{simbolo} {total.toFixed(2)}</span></div>

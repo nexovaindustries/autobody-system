@@ -47,7 +47,7 @@ function Emitir({ onClose, onEmitido }: { onClose: () => void; onEmitido: (id: s
   const { data: orden } = useQuery({
     queryKey: ['orden-cpe', ot], enabled: ot.length >= 4,
     queryFn: async () => (await supabase.from('orders')
-      .select('id, clienteId, cotizacionId, cliente:customers(nombre, dni_ruc), vehiculo:vehicles(placa), cotizacion:quotations(total, moneda, tipoCambio, items:quotation_items(seccion, subtotal))')
+      .select('id, clienteId, cotizacionId, cliente:customers(nombre, dni_ruc), vehiculo:vehicles(placa), cotizacion:quotations(total, moneda, tipoCambio, descuento_pct, items:quotation_items(seccion, subtotal))')
       .eq('numero_ot', Number(ot)).maybeSingle()).data,
   });
   const { data: emitidos = [] } = useQuery({
@@ -61,7 +61,9 @@ function Emitir({ onClose, onEmitido }: { onClose: () => void; onEmitido: (id: s
     const o: any = orden; if (!o) return;
     const items: any[] = o.cotizacion?.items ?? [];
     const placa = o.vehiculo?.placa ?? '';
-    const porSeccion = SECCIONES.map(([s, nombre]) => ({ nombre, sub: items.filter(i => i.seccion === s).reduce((a, i) => a + Number(i.subtotal || 0), 0) }))
+    // Con descuento corporativo, cada sección va con el descuento ya aplicado (así el total cuadra con la proforma)
+    const factor = 1 - Number(o.cotizacion?.descuento_pct || 0) / 100;
+    const porSeccion = SECCIONES.map(([s, nombre]) => ({ nombre, sub: r2(items.filter(i => i.seccion === s).reduce((a, i) => a + Number(i.subtotal || 0), 0) * factor) }))
       .filter(x => x.sub > 0);
     setF(p => ({ ...p, receptor_nombre: o.cliente?.nombre ?? '', receptor_doc: o.cliente?.dni_ruc ?? '', moneda: o.cotizacion?.moneda ?? 'PEN',
       tipo_cambio: o.cotizacion?.tipoCambio ? String(o.cotizacion.tipoCambio) : '', placa, orden_compra: `OT-${ot}` }));

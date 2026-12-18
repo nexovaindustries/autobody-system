@@ -5,6 +5,7 @@ import { Save } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import {
   rpc, leerSetting, guardarSetting, fechaHora, TIPOS_CLIENTE, Tarifario, TARIFARIO_DEFECTO, Severidades, SEVERIDADES_DEFECTO, Tiempos, TIEMPOS_DEFECTO,
+  Metas as MetasT, METAS_DEFECTO,
 } from '@/lib/db';
 import { Page, PageHeader, Tabs, Field, Tabla, Badge } from '@/components/ui/kit';
 import { useAuthStore } from '@/stores/authStore';
@@ -48,7 +49,11 @@ function Tarifas({ editable }: { editable: boolean }) {
             </div>
           ))}
         </div>
-        <Field label="Tope de paños (liviano = carro completo)" className="mt-3 max-w-xs"><input className="input" type="number" step="0.25" disabled={!editable} value={t.tope_panos_liviano} onChange={e => setT({ ...t, tope_panos_liviano: num(e.target.value) })} /></Field>
+        <div className="flex flex-wrap gap-3 mt-3">
+          <Field label="Tope de paños (liviano = carro completo)" className="max-w-xs"><input className="input" type="number" step="0.25" disabled={!editable} value={t.tope_panos_liviano} onChange={e => setT({ ...t, tope_panos_liviano: num(e.target.value) })} /></Field>
+          <Field label="Descuento corporativo (%)" className="max-w-xs"><input className="input" type="number" step="0.5" min="0" max="30" disabled={!editable} value={t.descuento_corporativo_pct ?? 5} onChange={e => setT({ ...t, descuento_corporativo_pct: num(e.target.value) })} /></Field>
+        </div>
+        <p className="text-xs text-slate-500 mt-2">Cada aseguradora o flota puede tener su propio precio por paño y por hora en la pestaña Aseguradoras y flotas; si se deja vacío, usa el de su tipo.</p>
       </div>
       <div className="card p-4">
         <p className="label">Severidad del siniestro</p>
@@ -114,37 +119,117 @@ function Correlativos({ editable }: { editable: boolean }) {
   );
 }
 
-function Pagadores({ editable }: { editable: boolean }) {
+function FilaPagador({ p, editable, base }: { p: any; editable: boolean; base: Tarifario }) {
   const qc = useQueryClient();
-  const [n, setN] = useState({ nombre: '', tipo: 'SEGURO', ruc: '' });
-  const { data: filas = [] } = useQuery({ queryKey: ['pagadores-todos'], queryFn: async () => (await supabase.from('pagadores').select('*').order('tipo').order('nombre')).data ?? [] });
-  const crear = useMutation({
-    mutationFn: async () => { const { error } = await supabase.from('pagadores').insert({ ...n, ruc: n.ruc || null }); if (error) throw error; },
-    onSuccess: () => { toast.success('Agregado'); setN({ nombre: '', tipo: 'SEGURO', ruc: '' }); qc.invalidateQueries({ queryKey: ['pagadores-todos'] }); qc.invalidateQueries({ queryKey: ['pagadores'] }); },
+  const tipoBase = (p.tipo === 'EMPRESA' ? 'MINERIA' : p.tipo) as keyof Omit<Tarifario, 'tope_panos_liviano' | 'descuento_corporativo_pct'>;
+  const def = (base as any)[tipoBase] ?? TARIFARIO_DEFECTO.PARTICULAR;
+  const [f, setF] = useState({ moneda: p.moneda ?? '', pano: p.tarifa_pano ?? '', hora: p.tarifa_hora ?? '' });
+  const cambiado = (f.moneda || '') !== (p.moneda ?? '') || String(f.pano) !== String(p.tarifa_pano ?? '') || String(f.hora) !== String(p.tarifa_hora ?? '');
+  const guardar = useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase.from('pagadores').update({
+        moneda: f.moneda || null, tarifa_pano: f.pano === '' ? null : Number(f.pano), tarifa_hora: f.hora === '' ? null : Number(f.hora),
+      }).eq('id', p.id);
+      if (error) throw error;
+    },
+    onSuccess: () => { toast.success(`Precios de ${p.nombre} guardados`); qc.invalidateQueries({ queryKey: ['pagadores-todos'] }); qc.invalidateQueries({ queryKey: ['pagadores'] }); },
     onError: (e: any) => toast.error(e.message),
   });
   const activar = useMutation({
-    mutationFn: async (p: any) => { const { error } = await supabase.from('pagadores').update({ activo: !p.activo }).eq('id', p.id); if (error) throw error; },
+    mutationFn: async () => { const { error } = await supabase.from('pagadores').update({ activo: !p.activo }).eq('id', p.id); if (error) throw error; },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['pagadores-todos'] }); qc.invalidateQueries({ queryKey: ['pagadores'] }); },
   });
+  const sim = (f.moneda || def.moneda) === 'USD' ? 'US$' : 'S/.';
+  return (
+    <tr className="border-b border-surface-700 last:border-0">
+      <td className="px-3 py-2"><p className={p.activo ? 'font-medium' : 'text-slate-400'}>{p.nombre}</p>{p.ruc && <p className="font-mono text-[11px] text-slate-500">{p.ruc}</p>}</td>
+      <td className="px-3 py-2"><Badge tono={p.tipo === 'SEGURO' ? 'azul' : p.tipo === 'RENTING' ? 'violeta' : 'ambar'}>{p.tipo}</Badge></td>
+      <td className="px-3 py-2">
+        <select className="select min-w-[110px]" disabled={!editable} value={f.moneda} onChange={e => setF({ ...f, moneda: e.target.value })}>
+          <option value="">{def.moneda === 'USD' ? 'US$' : 'S/.'} (tipo)</option><option value="PEN">S/.</option><option value="USD">US$</option>
+        </select>
+      </td>
+      <td className="px-3 py-2"><input className="input w-28 text-right" type="number" step="any" min="0" disabled={!editable} value={f.pano} placeholder={`${def.pano}`} onChange={e => setF({ ...f, pano: e.target.value })} aria-label={`Precio por paño ${p.nombre}`} /></td>
+      <td className="px-3 py-2"><input className="input w-28 text-right" type="number" step="any" min="0" disabled={!editable} value={f.hora} placeholder={`${def.hora}`} onChange={e => setF({ ...f, hora: e.target.value })} aria-label={`Precio por hora ${p.nombre}`} /></td>
+      <td className="px-3 py-2 text-xs text-slate-500 whitespace-nowrap">{f.pano === '' && f.hora === '' && !f.moneda ? 'Usa la del tipo' : `${sim} ${f.pano === '' ? def.pano : f.pano} paño · ${f.hora === '' ? def.hora : f.hora} h`}</td>
+      <td className="px-3 py-2 whitespace-nowrap">
+        {editable && cambiado && <button className="btn-primary text-xs px-3 min-h-[36px] mr-2" disabled={guardar.isPending} onClick={() => guardar.mutate()}>Guardar</button>}
+        {editable ? <button className="text-xs underline" onClick={() => activar.mutate()}>{p.activo ? 'Activo' : 'Inactivo'}</button> : (p.activo ? 'Activo' : 'Inactivo')}
+      </td>
+    </tr>
+  );
+}
+
+function Pagadores({ editable }: { editable: boolean }) {
+  const qc = useQueryClient();
+  const [n, setN] = useState({ nombre: '', tipo: 'SEGURO', ruc: '' });
+  const [tipo, setTipo] = useState('');
+  const { data: filas = [] } = useQuery({ queryKey: ['pagadores-todos'], queryFn: async () => (await supabase.from('pagadores').select('*').order('tipo').order('nombre')).data ?? [] });
+  const { data: base = TARIFARIO_DEFECTO } = useQuery({ queryKey: ['cfg-tarifario'], queryFn: () => leerSetting<Tarifario>('tarifario', TARIFARIO_DEFECTO) });
+  const crear = useMutation({
+    mutationFn: async () => { const { error } = await supabase.from('pagadores').insert({ ...n, nombre: n.nombre.trim(), ruc: n.ruc || null }); if (error) throw error; },
+    onSuccess: () => { toast.success('Agregado'); setN({ nombre: '', tipo: 'SEGURO', ruc: '' }); qc.invalidateQueries({ queryKey: ['pagadores-todos'] }); qc.invalidateQueries({ queryKey: ['pagadores'] }); },
+    onError: (e: any) => toast.error(e.message),
+  });
+  const visibles = (filas as any[]).filter(p => !tipo || p.tipo === tipo);
   return (
     <>
       {editable && (
         <div className="card p-4 mb-3 grid grid-cols-1 sm:grid-cols-4 gap-2 items-end">
-          <Field label="Nombre"><input className="input" value={n.nombre} onChange={e => setN({ ...n, nombre: e.target.value })} /></Field>
+          <Field label="Nueva aseguradora / flota"><input className="input" value={n.nombre} onChange={e => setN({ ...n, nombre: e.target.value })} /></Field>
           <Field label="Tipo"><select className="select" value={n.tipo} onChange={e => setN({ ...n, tipo: e.target.value })}><option value="SEGURO">Seguro</option><option value="RENTING">Renting</option><option value="MINERIA">Minería</option><option value="EMPRESA">Empresa</option></select></Field>
           <Field label="RUC"><input className="input font-mono" maxLength={11} value={n.ruc} onChange={e => setN({ ...n, ruc: e.target.value.replace(/\D/g, '') })} /></Field>
-          <button className="btn-primary" disabled={!n.nombre || crear.isPending} onClick={() => crear.mutate()}>Agregar</button>
+          <button className="btn-primary" disabled={!n.nombre.trim() || crear.isPending} onClick={() => crear.mutate()}>Agregar</button>
         </div>
       )}
-      <Tabla filas={filas as any[]} clave={(p: any) => p.id}
-        columnas={[
-          { titulo: 'Nombre', celda: (p: any) => p.nombre },
-          { titulo: 'Tipo', celda: (p: any) => <Badge tono={p.tipo === 'SEGURO' ? 'azul' : p.tipo === 'RENTING' ? 'violeta' : 'ambar'}>{p.tipo}</Badge> },
-          { titulo: 'RUC', celda: (p: any) => <span className="font-mono text-xs">{p.ruc ?? '—'}</span> },
-          { titulo: 'Estado', celda: (p: any) => editable ? <button className="text-xs underline" onClick={() => activar.mutate(p)}>{p.activo ? 'Activo' : 'Inactivo'}</button> : (p.activo ? 'Activo' : 'Inactivo') },
-        ]} />
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        <select className="select w-auto" value={tipo} onChange={e => setTipo(e.target.value)}>
+          <option value="">Todos los tipos</option><option value="SEGURO">Seguros</option><option value="RENTING">Renting</option><option value="MINERIA">Minería</option><option value="EMPRESA">Empresas</option>
+        </select>
+        <p className="text-xs text-slate-500">Precio propio por paño y por hora (sin IGV). Vacío = el del tipo de cliente (gris). La proforma lo toma al elegir la aseguradora o flota.</p>
+      </div>
+      <div className="card overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead><tr className="border-b border-surface-700 text-left text-xs text-slate-500 uppercase">
+            <th className="px-3 py-2">Aseguradora / flota</th><th className="px-3 py-2">Tipo</th><th className="px-3 py-2">Moneda</th>
+            <th className="px-3 py-2">Por paño</th><th className="px-3 py-2">Por hora</th><th className="px-3 py-2">Se cobra</th><th className="px-3 py-2">Estado</th>
+          </tr></thead>
+          <tbody>{visibles.map(p => <FilaPagador key={p.id} p={p} editable={editable} base={base} />)}</tbody>
+        </table>
+      </div>
     </>
+  );
+}
+
+function Metas({ editable }: { editable: boolean }) {
+  const qc = useQueryClient();
+  const { data } = useQuery({ queryKey: ['metas'], queryFn: () => leerSetting<MetasT>('metas', METAS_DEFECTO) });
+  const [m, setM] = useState<MetasT>(METAS_DEFECTO);
+  useEffect(() => { if (data) setM({ ...METAS_DEFECTO, ...data }); }, [data]);
+  const guardar = useMutation({
+    mutationFn: () => guardarSetting('metas', m),
+    onSuccess: () => { toast.success('Metas guardadas'); qc.invalidateQueries({ queryKey: ['metas'] }); },
+    onError: (e: any) => toast.error(e.message),
+  });
+  const campo = (k: keyof MetasT, label: string, ayuda: string, step = '1') => (
+    <Field label={label}>
+      <input className="input text-right" type="number" step={step} min="0" disabled={!editable} value={m[k]} onChange={e => setM({ ...m, [k]: Number(e.target.value) || 0 })} />
+      <span className="text-[11px] text-slate-500">{ayuda}</span>
+    </Field>
+  );
+  return (
+    <div className="card p-4">
+      <p className="label">Metas mensuales del dashboard</p>
+      <p className="text-xs text-slate-500 mb-3">Vienen cargadas con el promedio real de 2025 como punto de partida. El dashboard compara cada mes contra estas metas.</p>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        {campo('ventas_mes', 'Ventas del mes (S/.)', 'Sin IGV. 2025: 213,937/mes', '1000')}
+        {campo('ebitda_pct', 'Margen EBITDA (%)', 'EBITDA ÷ ventas. 2025: 9.1%', '0.5')}
+        {campo('costo_variable_pct', 'Costo variable máx. (%)', 'Materiales, repuestos y terceros ÷ ventas. 2025: 54.8%', '0.5')}
+        {campo('costo_fijo_mes', 'Costo fijo máx. (S/.)', 'Planilla, administración y ventas. 2025: 77,148/mes', '1000')}
+        {campo('facturas_mes', 'Comprobantes del mes', 'Facturas y boletas. 2025: 114/mes')}
+      </div>
+      {editable && <div className="flex justify-end mt-4"><button className="btn-primary gap-2" disabled={guardar.isPending} onClick={() => guardar.mutate()}><Save size={16} /> Guardar metas</button></div>}
+    </div>
   );
 }
 
@@ -200,16 +285,17 @@ function Sunat({ editable }: { editable: boolean }) {
 }
 
 export default function ConfiguracionPage() {
-  const [tab, setTab] = useState<'tarifas' | 'correlativos' | 'pagadores' | 'sunat'>('tarifas');
+  const [tab, setTab] = useState<'tarifas' | 'correlativos' | 'pagadores' | 'metas' | 'sunat'>('tarifas');
   const rol = useAuthStore(s => s.user?.role);
   const editable = puede(rol, ['GERENCIA']);
   return (
     <Page>
       <PageHeader title="Configuración" subtitle={editable ? 'Tarifario, severidades, tiempos, correlativos y pagadores' : 'Solo lectura (edita Gerencia)'} />
-      <Tabs value={tab} onChange={setTab} opciones={[{ id: 'tarifas', label: 'Tarifas y tiempos' }, { id: 'correlativos', label: 'Correlativos' }, { id: 'pagadores', label: 'Aseguradoras y flotas' }, { id: 'sunat', label: 'SUNAT' }]} />
+      <Tabs value={tab} onChange={setTab} opciones={[{ id: 'tarifas', label: 'Tarifas y tiempos' }, { id: 'correlativos', label: 'Correlativos' }, { id: 'pagadores', label: 'Aseguradoras y flotas' }, { id: 'metas', label: 'Metas' }, { id: 'sunat', label: 'SUNAT' }]} />
       {tab === 'tarifas' && <Tarifas editable={editable} />}
       {tab === 'correlativos' && <Correlativos editable={editable} />}
       {tab === 'pagadores' && <Pagadores editable={editable} />}
+      {tab === 'metas' && <Metas editable={editable} />}
       {tab === 'sunat' && <Sunat editable={editable} />}
     </Page>
   );
