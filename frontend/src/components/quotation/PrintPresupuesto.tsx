@@ -129,7 +129,8 @@ export default function PrintPresupuesto({ q }: { q: any }) {
           {Number(q.dias_repuestos) > 0 && <> + {q.dias_repuestos} días de repuestos ({q.origen_repuestos === 'IMPORTACION' ? 'importación' : 'Lima'})</>}
           {Number(q.dias_mecanico) > 0 && <> + {q.dias_mecanico} días en mecánico</>}
           {q.fecha_entrega_estimada && <> · <b>Entrega aproximada:</b> {new Date(q.fecha_entrega_estimada + 'T12:00:00').toLocaleDateString('es-PE')}</>}.
-          {' '}<b>Validez:</b> {q.validezDias} días.</p>
+          {' '}<b>Validez:</b> {q.validezDias} días.
+          {q.tipo_pintura && <> <b>Pintura:</b> {({ SOLIDO: 'sólido', METALICO: 'metálico', TRICAPA: 'tricapa' } as Record<string, string>)[q.tipo_pintura] ?? q.tipo_pintura}.</>}</p>
         {q.notas && <p className="mt-1"><b>Notas:</b> {q.notas}</p>}
         <p className="mt-1 text-gray-500">{empresa?.razon_social}{empresa?.ruc ? ` · RUC ${empresa.ruc}` : ''} · {empresa?.direccion}</p>
       </div>

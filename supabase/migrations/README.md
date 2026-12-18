@@ -24,6 +24,7 @@ Aplicadas (registro de Supabase, `supabase_migrations`):
 | 20261217 | erp_f6_maestros | `20261217_erp_f6_maestros.sql`: clientes (+dirección), proveedores y vehículos del sistema anterior; `presupuestos_anteriores` (+items) y `baremo_conceptos` de consulta |
 | 20261217 | erp_f7_ple · erp_f7_ple_serie_numero | `20261217_erp_f7_ple.sql`: `ple_libro` genera PLE 5.1 Diario, 5.3 Plan y 6.1 Mayor (ventas y compras van por SIRE) |
 | 20261218 | erp_f8_almacen_proveedores · erp_f8_almacen_responsable · erp_f8_compra_almacen · erp_f8_unidad_documento | `20261218_erp_f8_almacen_proveedores.sql`: almacén general (604 productos y kardex del sistema anterior, stock idéntico) y por unidad/placa (materiales + compras 9x + facturado), `almacen_movimiento`, `proveedor_historial`; `registrar_compra` saca a la placa los repuestos de una compra con O.T. **El día del corte:** `select public.legado_migrar_almacen();` |
+| 20261218 | erp_f9_tipo_pintura | `20261218_erp_f9_tipo_pintura.sql`: `quotations.tipo_pintura` (SOLIDO, METALICO, TRICAPA) y `crear_proforma` lo guarda. El recargo de 25% del tricapa se aplica en la proforma |
 
 Pendiente de pegar en el SQL Editor: `../pendiente/seguridad_parte_b.sql`
 (activa RLS en las tablas originales con reglas por rol, quita el acceso anónimo y borra `users.password`).

@@ -43,6 +43,13 @@ const ordenar = (t: InterventionType[]) => [...t].sort((a, b) => ORDEN_TRABAJOS.
 const llevaPintura = (pz: { tipos: InterventionType[] }) => pz.tipos.some(t => CON_PINTURA.has(t));
 
 const PANOS_RAPIDOS = [0.25, 0.5, 0.75, 1, 1.5, 2, 3];
+/** Tipo de pintura: el tricapa cuesta 25% más por paño que el sólido y el metálico. */
+type TipoPintura = 'SOLIDO' | 'METALICO' | 'TRICAPA';
+const RECARGO_PINTURA: Record<TipoPintura, number> = { SOLIDO: 1, METALICO: 1, TRICAPA: 1.25 };
+const NOMBRE_PINTURA: Record<TipoPintura, string> = { SOLIDO: 'Sólido', METALICO: 'Metálico', TRICAPA: 'Tricapa (+25%)' };
+/** Días de trabajo: 6 horas-hombre = 1 día (cada paño cuenta 3 horas). */
+const HH_POR_DIA = 6;
+const HORAS_POR_PANO = 3;
 const fmtPanos = (p: number) => ({ 0.25: '¼', 0.5: '½', 0.75: '¾', 1.5: '1½', 2.5: '2½' } as Record<number, string>)[p] ?? String(p);
 interface FotoLocal { id: string; blob: Blob; url: string; tipo: 'image/webp' | 'image/jpeg'; width: number; height: number; originalBytes: number; zonaId: string }
 
@@ -111,6 +118,10 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
   const [moneda, setMoneda] = useState<'PEN' | 'USD'>('PEN');
   const [tipoCambio, setTipoCambio] = useState('');
   const [tarifaPano, setTarifaPano] = useState<number | string>(TARIFARIO_DEFECTO.PARTICULAR.pano);
+  const [tipoPintura, setTipoPintura] = useState<TipoPintura>('SOLIDO');
+  // Tarifa por paño que va en cada línea: la base por el recargo del tipo de pintura
+  const panoCon = (base: number | string, tp: TipoPintura = tipoPintura) => redondear2(n(base) * RECARGO_PINTURA[tp]);
+  const tarifaPanoEf = panoCon(tarifaPano);
   const [tarifaHora, setTarifaHora] = useState<number | string>(TARIFARIO_DEFECTO.PARTICULAR.hora);
   const [origenRep, setOrigenRep] = useState<'NINGUNO' | 'LIMA' | 'IMPORTACION'>('NINGUNO');
   const [diasRep, setDiasRep] = useState<number | string>(0);
@@ -137,7 +148,7 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
     const tf = tarifario[t] ?? TARIFARIO_DEFECTO[t];
     setMoneda(tf.moneda); setTarifaPano(tf.pano); setTarifaHora(tf.hora);
     setLineas(prev => prev.map(l =>
-      l.seccion === 'PINTURA' ? { ...l, costo_unitario: tf.pano }
+      l.seccion === 'PINTURA' ? { ...l, costo_unitario: panoCon(tf.pano) }
         : (l.seccion === 'PLANCHADO' || l.seccion === 'MECANICA') && n(l.horasHombre) > 0 ? { ...l, costo_unitario: tf.hora } : l));
   };
   useEffect(() => { if (cfg) aplicarTarifa(tipoCliente); }, [cfg]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -183,7 +194,7 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
     const pint = (tipo: InterventionType) => {
       if (pintada || panos <= 0) return;
       pintada = true;
-      out.push({ key: nuevaKey(), ...base, tipoIntervencion: tipo, seccion: 'PINTURA', descripcion: `Pintar ${nombre}`, panos, costo_unitario: tarifaPano });
+      out.push({ key: nuevaKey(), ...base, tipoIntervencion: tipo, seccion: 'PINTURA', descripcion: `Pintar ${nombre}`, panos, costo_unitario: tarifaPanoEf });
     };
     for (const tipo of ordenar(pz.tipos)) {
       switch (tipo) {
@@ -294,7 +305,7 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
   const agregarLinea = (seccion: Seccion) => setLineas(prev => [...prev, {
     key: nuevaKey(), seccion, descripcion: '',
     ...(seccion === 'REPUESTO' ? { cantidad: 1, medida: 'Pza.', costo_unitario: '' } : {}),
-    ...(seccion === 'PINTURA' ? { panos: 1, costo_unitario: tarifaPano } : {}),
+    ...(seccion === 'PINTURA' ? { panos: 1, costo_unitario: tarifaPanoEf } : {}),
     ...(seccion === 'PLANCHADO' || seccion === 'MECANICA' ? { horasHombre: 1, costo_unitario: tarifaHora } : {}),
   }]);
 
@@ -308,7 +319,7 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
   const totalHoras = lineas.reduce((a, l) => a + n(l.horasHombre), 0);
   const tope = tarifario.tope_panos_liviano ?? 8;
   const hayMecanica = porSeccion('MECANICA').length > 0;
-  const diasTrabajoSugerido = Math.max(1, Math.ceil((totalHoras + totalPanos * 3) / 8));
+  const diasTrabajoSugerido = Math.max(1, Math.ceil((totalHoras + totalPanos * HORAS_POR_PANO) / HH_POR_DIA));
   const diasTrabajoEf = diasTrabajo === '' ? diasTrabajoSugerido : n(diasTrabajo);
   const fechaEntrega = useMemo(() => {
     const d = new Date(); d.setDate(d.getDate() + n(diasRep) + diasTrabajoEf + (hayMecanica ? n(diasMec) : 0));
@@ -369,7 +380,7 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
       tipo_cliente: tipoCliente, aseguradora: aseguradora || 'Particular', empresa_flota: empresaFlota || undefined,
       contacto: contacto || undefined, numeroSiniestro: siniestro || undefined, severidad,
       moneda, tipoCambio: n(tipoCambio) > 0 ? n(tipoCambio) : undefined,
-      tarifa_pano: n(tarifaPano), tarifa_hora: n(tarifaHora), valorHora: n(tarifaHora),
+      tarifa_pano: n(tarifaPano), tipo_pintura: tipoPintura, tarifa_hora: n(tarifaHora), valorHora: n(tarifaHora),
       origen_repuestos: origenRep, dias_repuestos: n(diasRep), dias_mecanico: hayMecanica ? n(diasMec) : 0, dias_trabajo: diasTrabajoEf,
       notas: notas || undefined, validezDias: validez,
       items: lineas.map(l => ({
@@ -558,7 +569,17 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
           <label className="block"><span className="label">Moneda</span>
             <select className="select w-28" value={moneda} onChange={e => setMoneda(e.target.value as any)}><option value="PEN">S/.</option><option value="USD">US$</option></select></label>
           <label className="block"><span className="label">Tarifa paño ({simbolo})</span>
-            <input type="number" step="any" className="input w-24" value={tarifaPano} onChange={e => { setTarifaPano(e.target.value); setLineas(prev => prev.map(l => l.seccion === 'PINTURA' ? { ...l, costo_unitario: e.target.value } : l)); }} /></label>
+            <input type="number" step="any" className="input w-24" value={tarifaPano} onChange={e => { setTarifaPano(e.target.value); setLineas(prev => prev.map(l => l.seccion === 'PINTURA' ? { ...l, costo_unitario: panoCon(e.target.value) } : l)); }} /></label>
+          <label className="block"><span className="label">Pintura</span>
+            <select className="select w-40" value={tipoPintura} onChange={e => {
+              const tp = e.target.value as TipoPintura;
+              setTipoPintura(tp);
+              setLineas(prev => prev.map(l => l.seccion === 'PINTURA' ? { ...l, costo_unitario: panoCon(tarifaPano, tp) } : l));
+            }}>
+              {(Object.keys(NOMBRE_PINTURA) as TipoPintura[]).map(t => <option key={t} value={t}>{NOMBRE_PINTURA[t]}</option>)}
+            </select>
+            {tipoPintura === 'TRICAPA' && <span className="block text-[11px] text-pink-700 mt-0.5">{simbolo} {tarifaPanoEf.toFixed(2)} por paño</span>}
+          </label>
           <label className="block"><span className="label">Tarifa hora ({simbolo})</span>
             <input type="number" step="any" className="input w-24" value={tarifaHora} onChange={e => { setTarifaHora(e.target.value); setLineas(prev => prev.map(l => (l.seccion === 'PLANCHADO' || l.seccion === 'MECANICA') && n(l.horasHombre) > 0 ? { ...l, costo_unitario: e.target.value } : l)); }} /></label>
           {moneda === 'USD' && (
@@ -643,7 +664,8 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
             <input type="number" className="input" value={diasRep} onChange={e => setDiasRep(e.target.value)} min={0}
               max={origenRep === 'IMPORTACION' ? tiempos.IMPORTACION_MAX : undefined} /></label>
           <label className="block"><span className="label">Días de trabajo</span>
-            <input type="number" className="input" value={diasTrabajo} onChange={e => setDiasTrabajo(e.target.value)} placeholder={`${diasTrabajoSugerido} sugerido`} /></label>
+            <input type="number" className="input" value={diasTrabajo} onChange={e => setDiasTrabajo(e.target.value)} placeholder={`${diasTrabajoSugerido} sugerido`} />
+            <span className="block text-[11px] text-slate-500 mt-0.5">6 HH = 1 día · paño = 3 h</span></label>
           <label className="block"><span className="label">Días en mecánico</span>
             <input type="number" className="input" value={diasMec} onChange={e => setDiasMec(e.target.value)} disabled={!hayMecanica} /></label>
           <div className="text-sm"><span className="label">Entrega aprox.</span><p className="font-semibold text-brand-700 min-h-[44px] flex items-center">{fechaEntrega}</p></div>
