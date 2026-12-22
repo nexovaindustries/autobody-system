@@ -7,6 +7,7 @@ import { rpc, fecha, leerSetting } from '@/lib/db';
 import { Page, PageHeader, Tabs, Badge, Field, Empty, SelectorMes } from '@/components/ui/kit';
 import { useAuthStore } from '@/stores/authStore';
 import { puede } from '@autobody/shared';
+import ReportesContables from '@/components/contabilidad/Reportes';
 
 const LIBROS: Record<string, string> = { RV: 'Ventas', RC: 'Compras', CB: 'Caja y bancos', DI: 'Diario', AP: 'Apertura', CI: 'Cierre' };
 const f2 = (v: any) => Number(v || 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -242,7 +243,7 @@ function LibrosPle({ anio, mes }: { anio: number; mes: number }) {
 
 export default function ContabilidadPage() {
   const hoy = new Date();
-  const [tab, setTab] = useState<'diario' | 'balance' | 'plan' | 'periodos' | 'ple'>('diario');
+  const [tab, setTab] = useState<'diario' | 'reportes' | 'balance' | 'plan' | 'periodos' | 'ple'>('diario');
   const [anio, setAnio] = useState(hoy.getFullYear());
   const [mes, setMes] = useState(hoy.getMonth() + 1);
   return (
@@ -250,8 +251,9 @@ export default function ContabilidadPage() {
       <PageHeader title="Contabilidad" subtitle="Asientos generados por ventas, compras y caja (motor único)">
         <SelectorMes anio={anio} mes={mes} onChange={(a, m) => { setAnio(a); setMes(m); }} />
       </PageHeader>
-      <Tabs value={tab} onChange={setTab} opciones={[{ id: 'diario', label: 'Libro diario' }, { id: 'balance', label: 'Balance de comprobación' }, { id: 'plan', label: 'Plan de cuentas' }, { id: 'periodos', label: 'Períodos' }, { id: 'ple', label: 'Libros PLE' }]} />
+      <Tabs value={tab} onChange={setTab} opciones={[{ id: 'diario', label: 'Libro diario' }, { id: 'reportes', label: 'Reportes' }, { id: 'balance', label: 'Balance de comprobación' }, { id: 'plan', label: 'Plan de cuentas' }, { id: 'periodos', label: 'Períodos' }, { id: 'ple', label: 'Libros PLE' }]} />
       {tab === 'diario' && <Diario anio={anio} mes={mes} />}
+      {tab === 'reportes' && <ReportesContables anio={anio} mes={mes} />}
       {tab === 'balance' && <Balance anio={anio} />}
       {tab === 'plan' && <Plan anio={anio} />}
       {tab === 'periodos' && <Periodos />}
