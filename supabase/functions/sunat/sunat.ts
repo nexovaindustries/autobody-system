@@ -359,10 +359,18 @@ export function comprimir(nombre: string, xml: string): Uint8Array {
   return zipSync({ [`${nombre}.xml`]: strToU8(xml) }, { level: 9 });
 }
 
+/** Usuario SOL secundario tal como lo espera SUNAT: sin espacios, en mayúsculas y sin el RUC delante
+ *  (en el sobre va RUC + usuario; si se cargó con el RUC incluido, quedaría duplicado). */
+export function usuarioSol(ruc: string, usuario: string): string {
+  let u = String(usuario ?? '').replace(/\s+/g, '').toUpperCase();
+  if (u.startsWith(ruc) && u.length > ruc.length) u = u.slice(ruc.length);
+  return u;
+}
+
 function sobre(cred: Credenciales, ruc: string, cuerpo: string): string {
   return '<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:ser="http://service.sunat.gob.pe" ' +
     'xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd">' +
-    `<soapenv:Header><wsse:Security><wsse:UsernameToken><wsse:Username>${escTexto(ruc + cred.solUsuario)}</wsse:Username>` +
+    `<soapenv:Header><wsse:Security><wsse:UsernameToken><wsse:Username>${escTexto(ruc + usuarioSol(ruc, cred.solUsuario))}</wsse:Username>` +
     `<wsse:Password>${escTexto(cred.solClave)}</wsse:Password></wsse:UsernameToken></wsse:Security></soapenv:Header>` +
     `<soapenv:Body>${cuerpo}</soapenv:Body></soapenv:Envelope>`;
 }
@@ -392,6 +400,29 @@ export function clasificar(codigo: string): Resultado['estado'] {
   if (n >= 2000 && n < 4000) return 'RECHAZADO';
   if (n === 1033) return 'OBSERVADO';   // ya registrado antes: hay que consultar su CDR
   return 'PENDIENTE';
+}
+
+/** Prueba el usuario y la clave SOL sin emitir nada: manda un ZIP vacío. SUNAT valida primero el usuario
+ *  (0102-0111 = credenciales o perfil) y recién después el archivo (0151-0161 = archivo, o sea, credenciales OK). */
+export async function probarCredenciales(ruc: string, cred: Credenciales, fetchFn: typeof fetch = fetch):
+  Promise<{ ok: boolean; codigo: string; descripcion: string }> {
+  const nombre = `${ruc}-01-F001-1`;
+  const zip = zipSync({}, { level: 9 });
+  const cuerpo = `<ser:sendBill><fileName>${nombre}.zip</fileName><contentFile>${aB64(zip)}</contentFile></ser:sendBill>`;
+  let texto = '';
+  try {
+    const r = await fetchFn(cred.endpoint, { method: 'POST', headers: { 'Content-Type': 'text/xml;charset=UTF-8', SOAPAction: 'urn:sendBill' }, body: sobre(cred, ruc, cuerpo) });
+    texto = await r.text();
+  } catch (err) {
+    return { ok: false, codigo: 'RED', descripcion: `Sin conexión con SUNAT: ${(err as Error).message}` };
+  }
+  const faultcode = entre(texto, 'faultcode');
+  const faultstring = desescapar(entre(texto, 'faultstring'));
+  const codigo = (faultcode.match(/(\d{3,4})\s*$/) || faultstring.match(/^\s*(\d{3,4})/) || [])[1] ?? '';
+  const n = Number(codigo);
+  if (!codigo) return { ok: false, codigo: 'HTTP', descripcion: `Respuesta inesperada de SUNAT: ${(faultstring || texto).slice(0, 300)}` };
+  if (n >= 102 && n <= 111) return { ok: false, codigo, descripcion: faultstring || 'Usuario o clave SOL no aceptados' };
+  return { ok: true, codigo, descripcion: `Usuario SOL aceptado (SUNAT rechazó el paquete vacío de prueba: ${faultstring})` };
 }
 
 /** Firma, comprime y envía (sendBill). Nunca lanza por un error de SUNAT: lo devuelve clasificado. */

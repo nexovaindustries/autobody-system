@@ -3,7 +3,7 @@
 -- Pegar COMPLETO en Supabase → proyecto autobody-sac (fycpisrqndcphhnribzo)
 -- → SQL Editor → Run.  Verifique que la URL diga fycpisrqndcphhnribzo.
 --
--- Borra: 8 clientes y 7 vehículos de prueba (Test, Carlos Postigo, María Quispe…),
+-- Borra: las 3 cuentas antiguas (admin@, recepcion@, tecnico@), 8 clientes y 7 vehículos de prueba (Test, Carlos Postigo, María Quispe…),
 --        8 proformas con sus ítems y fotos, 8 órdenes con su historial, 1 ingreso (O.T. 12524).
 -- Conserva: aseguradoras/flotas, 33 trabajadores, usuarios, configuración, plan de cuentas
 --           y todo lo migrado del sistema anterior.
@@ -56,6 +56,12 @@ where v.origen = 'LEGADO' and v."customerId" is null
   and exists (select 1 from legado.filas f where f.tabla in ('placas', 'presupuesto')
               and upper(trim(f.datos->>'plac')) = v.placa and f.datos->>'clie' = '12345678');
 
+-- Cuentas antiguas (admin@, recepcion@, tecnico@): ya están desactivadas; las nuevas entran con su DNI
+insert into legado.respaldo_pruebas (tabla, datos) select 'users', to_jsonb(x) from public.users x
+  where x.email in ('admin@autobody.pe', 'recepcion@autobody.pe', 'tecnico@autobody.pe');
+delete from public.users where email in ('admin@autobody.pe', 'recepcion@autobody.pe', 'tecnico@autobody.pe');
+delete from auth.users where email in ('admin@autobody.pe', 'recepcion@autobody.pe', 'tecnico@autobody.pe');
+
 -- Correlativos
 update public.contadores set ultimo = 12523, updated_at = now() where clave = 'OT';
 update public.contadores set ultimo = 0, updated_at = now() where clave = 'COT-2026';
@@ -70,4 +76,6 @@ select (select count(*) from legado.respaldo_pruebas) as respaldadas,
        (select count(*) from public.orders) as ordenes,
        (select count(*) from public.vehicle_checkins) as ingresos,
        (select string_agg(clave || '=' || ultimo, ', ') from public.contadores where clave in ('OT', 'COT-2026')) as contadores,
-       (select nombre from public.customers where dni_ruc = '12345678') as cliente_12345678;
+       (select nombre from public.customers where dni_ruc = '12345678') as cliente_12345678,
+       (select count(*) from public.users where email in ('admin@autobody.pe', 'recepcion@autobody.pe', 'tecnico@autobody.pe')) as cuentas_antiguas,
+       (select count(*) from public.users where active) as usuarios_activos;

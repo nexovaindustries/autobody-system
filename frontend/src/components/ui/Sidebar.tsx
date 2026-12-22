@@ -5,6 +5,7 @@ import {
   BookOpen, ParkingSquare, Smile, Contact, Settings, MoreHorizontal, X, Warehouse, Building2,
 } from 'lucide-react';
 import { useAuthStore } from '@/stores/authStore';
+import { motion } from 'motion/react';
 import clsx from 'clsx';
 
 type Item = { to: string; icon: React.ElementType; label: string; roles?: string[] };
@@ -35,7 +36,8 @@ export const GRUPOS: { titulo: string; items: Item[] }[] = [
     titulo: 'Administración', items: [
       { to: '/app/personal', icon: Contact, label: 'Personal', roles: ['GERENCIA', 'CONTABILIDAD'] },
       { to: '/app/baremo', icon: Timer, label: 'Baremo HH', roles: ['GERENCIA'] },
-      { to: '/app/configuracion', icon: Settings, label: 'Configuración', roles: ['GERENCIA', 'CONTABILIDAD', 'VENTAS'] },
+      // Todos entran: cada uno ve al menos "Mi cuenta" (cambiar su clave)
+      { to: '/app/configuracion', icon: Settings, label: 'Configuración' },
       { to: '/app/usuarios', icon: Users, label: 'Usuarios', roles: [] },
     ],
   },
@@ -69,10 +71,17 @@ export default function Sidebar() {
               <p className="hidden lg:block px-3 pt-2 pb-1 text-[10px] font-bold uppercase tracking-widest text-slate-400">{g.titulo}</p>
               {items.map(item => (
                 <NavLink key={item.to} to={item.to} title={item.label}
-                  className={({ isActive }) => clsx('flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all min-h-[42px]',
-                    isActive ? 'bg-brand-500/15 text-brand-600 border border-brand-500/20' : 'text-slate-500 hover:text-brand-700 hover:bg-surface-800')}>
-                  <item.icon size={18} className="flex-shrink-0" />
-                  <span className="hidden lg:block text-sm font-medium">{item.label}</span>
+                  className={({ isActive }) => clsx('relative flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors min-h-[42px]',
+                    isActive ? 'text-brand-600' : 'text-slate-500 hover:text-brand-700 hover:bg-surface-800')}>
+                  {({ isActive }) => (
+                    <>
+                      {/* El resaltado se desliza de un módulo al otro */}
+                      {isActive && <motion.span layoutId="menu-activo" className="absolute inset-0 rounded-lg bg-brand-500/15 border border-brand-500/20"
+                        transition={{ type: 'spring', stiffness: 450, damping: 36 }} />}
+                      <item.icon size={18} className="relative flex-shrink-0" />
+                      <span className="relative hidden lg:block text-sm font-medium">{item.label}</span>
+                    </>
+                  )}
                 </NavLink>
               ))}
             </div>

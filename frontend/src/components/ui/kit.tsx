@@ -1,6 +1,10 @@
-import React from 'react';
+import React, { useId } from 'react';
 import { X } from 'lucide-react';
 import clsx from 'clsx';
+import { motion } from 'motion/react';
+
+// Curva suave estilo iOS para entradas
+const SUAVE = [0.22, 1, 0.36, 1] as const;
 
 export function PageHeader({ title, subtitle, children }: { title: string; subtitle?: string; children?: React.ReactNode }) {
   return (
@@ -15,15 +19,22 @@ export function PageHeader({ title, subtitle, children }: { title: string; subti
 }
 
 export function Page({ children }: { children: React.ReactNode }) {
-  return <div className="p-4 md:p-6 max-w-7xl mx-auto">{children}</div>;
+  return (
+    <motion.div className="p-4 md:p-6 max-w-7xl mx-auto" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45, ease: SUAVE }}>
+      {children}
+    </motion.div>
+  );
 }
 
 export function Modal({ title, onClose, children, ancho = 'max-w-2xl' }: { title: string; onClose: () => void; children: React.ReactNode; ancho?: string }) {
   return (
-    <div className="fixed inset-0 bg-slate-900/40 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
-      <div
-        className={clsx('card w-full max-h-[92dvh] overflow-y-auto rounded-b-none sm:rounded-xl', ancho)}
+    <motion.div className="fixed inset-0 bg-slate-900/40 backdrop-blur-[2px] z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2 }}>
+      <motion.div
+        className={clsx('card w-full max-h-[92dvh] overflow-y-auto rounded-b-none sm:rounded-xl shadow-2xl', ancho)}
         onClick={e => e.stopPropagation()}
+        initial={{ opacity: 0, y: 28, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ type: 'spring', stiffness: 380, damping: 32, mass: 0.8 }}
       >
         <div className="sticky top-0 bg-white border-b border-surface-700 px-5 py-3 flex items-center justify-between z-10">
           <h3 className="font-bold text-slate-800">{title}</h3>
@@ -32,8 +43,8 @@ export function Modal({ title, onClose, children, ancho = 'max-w-2xl' }: { title
           </button>
         </div>
         <div className="p-5">{children}</div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 }
 
@@ -74,8 +85,9 @@ export function Tabla<T>({ filas, columnas, vacio = 'Sin registros', clave, onFi
   return (
     <>
       <div className="lg:hidden flex flex-col gap-3">
-        {filas.map(f => (
-          <div key={clave(f)} className={clsx('card p-4', onFila && 'cursor-pointer active:bg-surface-800')} onClick={() => onFila?.(f)}>
+        {filas.map((f, i) => (
+          <motion.div key={clave(f)} className={clsx('card p-4', onFila && 'cursor-pointer active:bg-surface-800')} onClick={() => onFila?.(f)}
+            initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease: SUAVE, delay: Math.min(i, 12) * 0.03 }}>
             <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-sm">
               {columnas.map(c => (
                 <React.Fragment key={c.titulo}>
@@ -84,7 +96,7 @@ export function Tabla<T>({ filas, columnas, vacio = 'Sin registros', clave, onFi
                 </React.Fragment>
               ))}
             </dl>
-          </div>
+          </motion.div>
         ))}
       </div>
       <div className="card overflow-hidden hidden lg:block">
@@ -98,10 +110,11 @@ export function Tabla<T>({ filas, columnas, vacio = 'Sin registros', clave, onFi
               </tr>
             </thead>
             <tbody>
-              {filas.map(f => (
-                <tr key={clave(f)} className={clsx('table-row', onFila && 'cursor-pointer')} onClick={() => onFila?.(f)}>
+              {filas.map((f, i) => (
+                <motion.tr key={clave(f)} className={clsx('table-row', onFila && 'cursor-pointer')} onClick={() => onFila?.(f)}
+                  initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: SUAVE, delay: Math.min(i, 15) * 0.022 }}>
                   {columnas.map(c => <td key={c.titulo} className={clsx('px-4 py-3', c.className)}>{c.celda(f)}</td>)}
-                </tr>
+                </motion.tr>
               ))}
             </tbody>
           </table>
@@ -112,6 +125,7 @@ export function Tabla<T>({ filas, columnas, vacio = 'Sin registros', clave, onFi
 }
 
 export function Tabs<T extends string>({ value, onChange, opciones }: { value: T; onChange: (v: T) => void; opciones: { id: T; label: string }[] }) {
+  const grupo = useId();
   return (
     <div className="flex gap-1 bg-surface-900 border border-surface-800 rounded-xl p-1 mb-4 overflow-x-auto">
       {opciones.map(o => (
@@ -119,10 +133,14 @@ export function Tabs<T extends string>({ value, onChange, opciones }: { value: T
           key={o.id}
           type="button"
           onClick={() => onChange(o.id)}
-          className={clsx('px-4 min-h-[40px] rounded-lg text-sm font-semibold whitespace-nowrap',
-            value === o.id ? 'bg-brand-500 text-white' : 'text-slate-600 hover:bg-surface-800')}
+          className={clsx('relative px-4 min-h-[40px] rounded-lg text-sm font-semibold whitespace-nowrap transition-colors',
+            value === o.id ? 'text-white' : 'text-slate-600 hover:bg-surface-800')}
         >
-          {o.label}
+          {value === o.id && (
+            <motion.span layoutId={`tab-${grupo}`} className="absolute inset-0 rounded-lg bg-brand-500 shadow-sm shadow-brand-500/30"
+              transition={{ type: 'spring', stiffness: 420, damping: 34 }} />
+          )}
+          <span className="relative">{o.label}</span>
         </button>
       ))}
     </div>
@@ -147,3 +165,23 @@ export const rangoMes = (anio: number, mes: number) => {
   const fin = new Date(Date.UTC(mes === 12 ? anio + 1 : anio, mes === 12 ? 0 : mes, 1, 5));
   return [ini.toISOString(), fin.toISOString()] as const;
 };
+
+/** Número que sube animado hasta su valor (indicadores del dashboard). */
+export function NumeroAnimado({ valor, formato }: { valor: number; formato: (n: number) => string }) {
+  const [n, setN] = React.useState(0);
+  const previo = React.useRef(0);
+  React.useEffect(() => {
+    const desde = previo.current, hasta = Number(valor) || 0;
+    previo.current = hasta;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { setN(hasta); return; }
+    let raf = 0; const t0 = performance.now(), dur = 900;
+    const paso = (t: number) => {
+      const p = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - p, 4);
+      setN(desde + (hasta - desde) * e);
+      if (p < 1) raf = requestAnimationFrame(paso);
+    };
+    raf = requestAnimationFrame(paso);
+    return () => cancelAnimationFrame(raf);
+  }, [valor]);
+  return <>{formato(n)}</>;
+}

@@ -156,6 +156,17 @@ Deno.serve(async (req) => {
       return json({ configurado: !!conf, endpoint: conf?.cred.endpoint === PRODUCCION ? 'PRODUCCION' : conf ? 'PRUEBAS' : null,
         certificado: conf ? { sujeto: conf.cert.sujeto, vence: conf.cert.vence } : null });
     }
+    if (body.accion === 'probar_sol') {
+      // Solo verifica el usuario y la clave SOL: no emite ni registra ningún comprobante
+      const conf = credenciales();
+      if (!conf) return json({ ok: false, descripcion: 'Falta configurar el certificado digital y la clave SOL' });
+      const emp = await empresa();
+      const u = conf.cred.solUsuario, limpio = S.usuarioSol(emp.ruc, u), c = conf.cred.solClave;
+      // Diagnóstico sin datos sensibles: nunca devuelve el usuario ni la clave
+      const usuario = { largo: limpio.length, venia_con_ruc: u.replace(/\s+/g, '').toUpperCase().startsWith(emp.ruc), tenia_espacios: /\s/.test(u),
+        tenia_minusculas: u !== u.toUpperCase(), clave_con_espacios_al_borde: c !== c.trim() };
+      return json({ ...(await S.probarCredenciales(emp.ruc, conf.cred)), usuario });
+    }
     if (body.accion === 'enviar' && typeof body.id === 'string') {
       // Reintento manual de un comprobante observado: vuelve a la cola
       await db.from('invoices').update({ sunat_estado: 'PENDIENTE' }).eq('id', body.id).eq('sunat_estado', 'OBSERVADO');

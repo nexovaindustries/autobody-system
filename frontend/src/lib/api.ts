@@ -30,7 +30,7 @@ const getUserIdFromSession = async (): Promise<string | null> => {
 };
 
 // Llama a la Edge Function "usuarios" (alta y cambios de usuarios; solo ADMIN)
-const invocarUsuarios = async (body: any) => {
+export const invocarUsuarios = async (body: any) => {
   const { data, error } = await supabase.functions.invoke('usuarios', { body });
   if (error) {
     let msg = error.message;
@@ -194,7 +194,7 @@ class ApiMockClient {
     if (path === '/users') {
       const { data: users, error } = await supabase
         .from('users')
-        .select('id, name, email, role, active, createdAt')
+        .select('id, name, email, role, active, dni, clave_inicial, createdAt')
         .order('name', { ascending: true });
 
       if (error) throw new Error(error.message);
@@ -526,9 +526,12 @@ class ApiMockClient {
       if (!email || !password) {
         return { data: { success: false, error: 'Datos inválidos' } };
       }
+      // Se entra con el DNI; por dentro la cuenta es DNI@autobody.pe (también acepta un correo completo)
+      const usuario = String(email).trim().toLowerCase();
+      const correo = /^\d{8}$/.test(usuario) ? `${usuario}@autobody.pe` : usuario;
 
       const { data: auth, error } = await supabase.auth.signInWithPassword({
-        email: String(email).trim().toLowerCase(),
+        email: correo,
         password,
       });
       if (error || !auth.session) {
@@ -537,7 +540,7 @@ class ApiMockClient {
 
       const { data: user } = await supabase
         .from('users')
-        .select('id, name, email, role, active')
+        .select('id, name, email, role, active, dni, clave_inicial')
         .eq('id', auth.user.id)
         .maybeSingle();
 
@@ -550,7 +553,7 @@ class ApiMockClient {
         data: {
           success: true,
           data: {
-            user: { id: user.id, name: user.name, email: user.email, role: user.role },
+            user: { id: user.id, name: user.name, email: user.email, role: user.role, dni: user.dni, clave_inicial: user.clave_inicial },
             token: auth.session.access_token,
             refreshToken: auth.session.refresh_token,
           }
@@ -569,11 +572,11 @@ class ApiMockClient {
 
     // 3. POST /users  (Edge Function: crea la cuenta y su fila en public.users)
     if (path === '/users') {
-      const { name, email, password, role } = data || {};
-      if (!name || !email || !password || !role) {
+      const { name, dni, role } = data || {};
+      if (!name || !dni || !role) {
         return { data: { success: false, error: 'Datos inválidos' } };
       }
-      return invocarUsuarios({ action: 'create', name, email, password, role });
+      return invocarUsuarios({ action: 'create', name, dni, role });
     }
 
     // 4. POST /quotations  (una sola transacción en la base: crear_proforma)

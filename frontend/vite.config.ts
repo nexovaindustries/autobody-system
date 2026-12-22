@@ -12,10 +12,10 @@ export default defineConfig({
       // (no recarga la página: no se pierde una proforma a medio llenar).
       registerType: 'autoUpdate',
       injectRegister: 'script',
-      includeAssets: ['favicon.svg', 'favicon-32.png', 'apple-touch-icon.png', 'manifest-portal.webmanifest'],
+      includeAssets: ['favicon-32.png', 'apple-touch-icon.png', 'logo-autobody.png', 'manifest-portal.webmanifest'],
       manifest: {
         id: './',
-        name: 'Autobody SAC — Sistema de Gestión',
+        name: 'M & T Auto Body — Sistema de Gestión',
         short_name: 'Autobody',
         description: 'Proformas, órdenes de trabajo y seguimiento de vehículos del taller Autobody SAC.',
         lang: 'es-PE',
@@ -23,7 +23,7 @@ export default defineConfig({
         scope: './',
         display: 'standalone',
         orientation: 'any',
-        background_color: '#f3f9fe',
+        background_color: '#ffffff',
         theme_color: '#0e9be6',
         icons: [
           { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' },

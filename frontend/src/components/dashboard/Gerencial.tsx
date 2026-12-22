@@ -5,7 +5,7 @@ import {
 } from 'recharts';
 import { CheckCircle2, AlertTriangle } from 'lucide-react';
 import { rpc, leerSetting, Metas, METAS_DEFECTO } from '@/lib/db';
-import { Tabla, Empty, Field, Badge } from '@/components/ui/kit';
+import { Tabla, Empty, Field, Badge, NumeroAnimado } from '@/components/ui/kit';
 
 // Paleta validada (dataviz/validate_palette.js, modo claro): azul · naranja · aqua.
 // El color sigue a la serie en todos los gráficos: ventas azul, costo variable naranja, costo fijo aqua.
@@ -28,7 +28,7 @@ function useMetas() {
 }
 
 /** Indicador con meta: valor, referencia y si cumple (icono + texto, nunca solo color). */
-function Kpi({ titulo, valor, detalle, cumple, avance }: { titulo: string; valor: string; detalle?: string; cumple?: boolean | null; avance?: number }) {
+function Kpi({ titulo, valor, detalle, cumple, avance }: { titulo: string; valor: React.ReactNode; detalle?: string; cumple?: boolean | null; avance?: number }) {
   return (
     <div className="card p-4">
       <div className="flex items-start justify-between gap-2">
@@ -42,7 +42,7 @@ function Kpi({ titulo, valor, detalle, cumple, avance }: { titulo: string; valor
       <p className="text-2xl font-bold text-slate-800 mt-1 font-mono whitespace-nowrap">{valor}</p>
       {avance != null && (
         <div className="h-1.5 bg-slate-100 rounded-full mt-2 overflow-hidden" aria-hidden>
-          <div className="h-full rounded-full" style={{ width: `${Math.min(100, Math.max(0, avance))}%`, background: C.ventas }} />
+          <div className="h-full rounded-full transition-[width] duration-1000 ease-out" style={{ width: `${Math.min(100, Math.max(0, avance))}%`, background: C.ventas }} />
         </div>
       )}
       {detalle && <p className="text-xs text-slate-500 mt-1.5">{detalle}</p>}
@@ -148,13 +148,13 @@ export function Finanzas() {
             </p>
           )}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <Kpi titulo={`Ventas · ${periodo}`} valor={soles(v)} cumple={enCurso ? null : v >= metaVentas} avance={pct(v, metaVentas)} detalle={`Meta ${soles(metaVentas)} · ${fmtPct(pct(v, metaVentas))} logrado`} />
-            <Kpi titulo="EBITDA" valor={soles(e)} cumple={enCurso ? null : margen >= metas.ebitda_pct} detalle={`Margen ${fmtPct(margen)} · meta ${fmtPct(metas.ebitda_pct)}`} />
-            <Kpi titulo="Costo variable" valor={soles(cv)} cumple={enCurso ? null : pct(cv, v) <= metas.costo_variable_pct} detalle={`${fmtPct(pct(cv, v))} de las ventas · máx. ${fmtPct(metas.costo_variable_pct)}`} />
-            <Kpi titulo="Costo fijo" valor={soles(cf)} cumple={enCurso ? null : cf <= metaFijo} detalle={`Tope ${soles(metaFijo)} · ${fmtPct(pct(cf, v))} de las ventas`} />
-            <Kpi titulo="Resultado (después de financieros)" valor={soles(res)} detalle="EBITDA − depreciación − gastos financieros + otros ingresos" />
-            <Kpi titulo="Comprobantes emitidos" valor={fac.toLocaleString('es-PE')} cumple={enCurso ? null : fac >= metaFac} detalle={`Meta ${metaFac.toLocaleString('es-PE')} · ticket promedio ${soles(fac ? v / fac : 0)}`} />
-            <Kpi titulo="Compras a proveedores" valor={soles(comp)} detalle="Con IGV, según el registro de compras" />
+            <Kpi titulo={`Ventas · ${periodo}`} valor={<NumeroAnimado valor={v} formato={soles} />} cumple={enCurso ? null : v >= metaVentas} avance={pct(v, metaVentas)} detalle={`Meta ${soles(metaVentas)} · ${fmtPct(pct(v, metaVentas))} logrado`} />
+            <Kpi titulo="EBITDA" valor={<NumeroAnimado valor={e} formato={soles} />} cumple={enCurso ? null : margen >= metas.ebitda_pct} detalle={`Margen ${fmtPct(margen)} · meta ${fmtPct(metas.ebitda_pct)}`} />
+            <Kpi titulo="Costo variable" valor={<NumeroAnimado valor={cv} formato={soles} />} cumple={enCurso ? null : pct(cv, v) <= metas.costo_variable_pct} detalle={`${fmtPct(pct(cv, v))} de las ventas · máx. ${fmtPct(metas.costo_variable_pct)}`} />
+            <Kpi titulo="Costo fijo" valor={<NumeroAnimado valor={cf} formato={soles} />} cumple={enCurso ? null : cf <= metaFijo} detalle={`Tope ${soles(metaFijo)} · ${fmtPct(pct(cf, v))} de las ventas`} />
+            <Kpi titulo="Resultado (después de financieros)" valor={<NumeroAnimado valor={res} formato={soles} />} detalle="EBITDA − depreciación − gastos financieros + otros ingresos" />
+            <Kpi titulo="Comprobantes emitidos" valor={<NumeroAnimado valor={fac} formato={x => Math.round(x).toLocaleString('es-PE')} />} cumple={enCurso ? null : fac >= metaFac} detalle={`Meta ${metaFac.toLocaleString('es-PE')} · ticket promedio ${soles(fac ? v / fac : 0)}`} />
+            <Kpi titulo="Compras a proveedores" valor={<NumeroAnimado valor={comp} formato={soles} />} detalle="Con IGV, según el registro de compras" />
             <Kpi titulo="Punto de equilibrio" valor={soles(cv < v ? cf / (1 - cv / v) : 0)} detalle="Ventas necesarias para cubrir el costo fijo con el margen variable del período" />
           </div>
 

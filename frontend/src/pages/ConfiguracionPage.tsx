@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
 import { Save } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import MiCuenta from '@/components/cuenta/MiCuenta';
 import {
   rpc, leerSetting, guardarSetting, fechaHora, TIPOS_CLIENTE, Tarifario, TARIFARIO_DEFECTO, Severidades, SEVERIDADES_DEFECTO, Tiempos, TIEMPOS_DEFECTO,
   Metas as MetasT, METAS_DEFECTO,
@@ -285,18 +286,26 @@ function Sunat({ editable }: { editable: boolean }) {
 }
 
 export default function ConfiguracionPage() {
-  const [tab, setTab] = useState<'tarifas' | 'correlativos' | 'pagadores' | 'metas' | 'sunat'>('tarifas');
   const rol = useAuthStore(s => s.user?.role);
+  const claveInicial = useAuthStore(s => s.user?.clave_inicial);
+  // Las pestañas del taller las ve quien ya las veía; "Mi cuenta" la ven todos (y abre ahí si aún usa la clave inicial)
+  const veTaller = puede(rol, ['GERENCIA', 'CONTABILIDAD', 'VENTAS']);
+  const [tab, setTab] = useState<'cuenta' | 'tarifas' | 'correlativos' | 'pagadores' | 'metas' | 'sunat'>(veTaller && !claveInicial ? 'tarifas' : 'cuenta');
   const editable = puede(rol, ['GERENCIA']);
+  const opciones = [
+    ...(veTaller ? [{ id: 'tarifas' as const, label: 'Tarifas y tiempos' }, { id: 'correlativos' as const, label: 'Correlativos' }, { id: 'pagadores' as const, label: 'Aseguradoras y flotas' }, { id: 'metas' as const, label: 'Metas' }, { id: 'sunat' as const, label: 'SUNAT' }] : []),
+    { id: 'cuenta' as const, label: 'Mi cuenta' },
+  ];
   return (
     <Page>
-      <PageHeader title="Configuración" subtitle={editable ? 'Tarifario, severidades, tiempos, correlativos y pagadores' : 'Solo lectura (edita Gerencia)'} />
-      <Tabs value={tab} onChange={setTab} opciones={[{ id: 'tarifas', label: 'Tarifas y tiempos' }, { id: 'correlativos', label: 'Correlativos' }, { id: 'pagadores', label: 'Aseguradoras y flotas' }, { id: 'metas', label: 'Metas' }, { id: 'sunat', label: 'SUNAT' }]} />
-      {tab === 'tarifas' && <Tarifas editable={editable} />}
-      {tab === 'correlativos' && <Correlativos editable={editable} />}
-      {tab === 'pagadores' && <Pagadores editable={editable} />}
-      {tab === 'metas' && <Metas editable={editable} />}
-      {tab === 'sunat' && <Sunat editable={editable} />}
+      <PageHeader title="Configuración" subtitle={!veTaller ? 'Tu cuenta y tu clave' : editable ? 'Tarifario, severidades, tiempos, correlativos, pagadores y tu cuenta' : 'Solo lectura (edita Gerencia) · tu cuenta'} />
+      <Tabs value={tab} onChange={setTab} opciones={opciones} />
+      {tab === 'cuenta' && <MiCuenta />}
+      {veTaller && tab === 'tarifas' && <Tarifas editable={editable} />}
+      {veTaller && tab === 'correlativos' && <Correlativos editable={editable} />}
+      {veTaller && tab === 'pagadores' && <Pagadores editable={editable} />}
+      {veTaller && tab === 'metas' && <Metas editable={editable} />}
+      {veTaller && tab === 'sunat' && <Sunat editable={editable} />}
     </Page>
   );
 }

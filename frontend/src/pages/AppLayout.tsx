@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Outlet, Navigate } from 'react-router-dom';
+import { Outlet, Navigate, useLocation } from 'react-router-dom';
+import MiCuenta from '@/components/cuenta/MiCuenta';
+import { motion } from 'motion/react';
+import { KeyRound } from 'lucide-react';
 import { useAuthStore } from '@/stores/authStore';
 import { supabase } from '@/lib/supabase';
 import Sidebar, { MobileHeader, BottomNav } from '@/components/ui/Sidebar';
@@ -8,6 +11,7 @@ import { OfflineBanner } from '@/components/ui/Pwa';
 export default function AppLayout() {
   const { isAuthenticated, user, setUser, logout } = useAuthStore();
   const [verificando, setVerificando] = useState(true);
+  const location = useLocation();
 
   // La sesión real es la de Supabase Auth: si no hay (expiró, se cerró, o quedó
   // un token del sistema anterior), se vuelve al login. Si hay, se carga el perfil.
@@ -23,14 +27,14 @@ export default function AppLayout() {
       if (!user) {
         const { data: perfil } = await supabase
           .from('users')
-          .select('id, name, email, role, active')
+          .select('id, name, email, role, active, dni, clave_inicial')
           .eq('id', uid)
           .maybeSingle();
         if (!perfil || !perfil.active) {
           if (activo) { logout(); setVerificando(false); }
           return;
         }
-        if (activo) setUser({ id: perfil.id, name: perfil.name, email: perfil.email, role: perfil.role } as any);
+        if (activo) setUser({ id: perfil.id, name: perfil.name, email: perfil.email, role: perfil.role, dni: perfil.dni, clave_inicial: perfil.clave_inicial } as any);
       }
       if (activo) setVerificando(false);
     })();
@@ -55,7 +59,24 @@ export default function AppLayout() {
         <OfflineBanner />
         {/* En celular se deja espacio para la barra de pestañas de abajo */}
         <main className="flex-1 overflow-y-auto pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
-          <Outlet />
+          {user?.clave_inicial ? (
+            // Mientras use la clave inicial (cuenta nueva o restablecida) no puede usar el sistema: primero pone una propia
+            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="p-4 md:p-6 max-w-4xl mx-auto">
+              <div className="flex items-start gap-3 mb-5">
+                <span className="w-11 h-11 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0"><KeyRound size={20} /></span>
+                <div>
+                  <h1 className="text-2xl font-bold text-slate-800">Pon tu propia clave</h1>
+                  <p className="text-sm text-slate-500 mt-1">Entraste con la clave inicial del taller. Cámbiala para poder usar el sistema: así nadie más puede entrar con tu DNI.</p>
+                </div>
+              </div>
+              <MiCuenta />
+            </motion.div>
+          ) : (
+            /* Cada pantalla entra con un fundido suave */
+            <motion.div key={location.pathname} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.25 }}>
+              <Outlet />
+            </motion.div>
+          )}
         </main>
       </div>
       <BottomNav />

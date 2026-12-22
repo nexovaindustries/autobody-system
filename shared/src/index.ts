@@ -146,6 +146,10 @@ export interface AuthUser {
   name: string;
   email: string;
   role: UserRole;
+  /** Usuario con el que entra (DNI) */
+  dni?: string | null;
+  /** Todavía usa la clave inicial: se le pide cambiarla */
+  clave_inicial?: boolean;
 }
 
 export interface AuthResponse {
