@@ -62,7 +62,7 @@ export const TARIFARIO_DEFECTO: Tarifario = {
   SEGURO: { moneda: 'USD', pano: 65, hora: 15 },
   RENTING: { moneda: 'PEN', pano: 300, hora: 50 },
   MINERIA: { moneda: 'PEN', pano: 300, hora: 50 },
-  PARTICULAR: { moneda: 'PEN', pano: 300, hora: 50 },
+  PARTICULAR: { moneda: 'PEN', pano: 350, hora: 50 },   // S/ 350 por paño + IGV
   tope_panos_liviano: 8,
   descuento_corporativo_pct: 5,
 };

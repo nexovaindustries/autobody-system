@@ -10,6 +10,7 @@ import HeavyVehicleDiagram from '../vehicle/HeavyVehicleDiagram';
 import ZonePanel from '../vehicle/ZonePanel';
 import { ZONE_BY_ID, ZONES_BY_VIEW, TIPOS_VEHICULO, TipoVehiculo, zonasDeLista } from '../vehicle/vehicleZonesConfig';
 import { buscarPorPlaca } from '@/lib/maestros';
+import { leerContacto, guardarContacto, CONTACTO_VACIO, Contacto } from '@/lib/contacto';
 import { Baremo, DEFAULT_BAREMO, horasPara, redondear2, NivelDanio, categoriaDe, CATS_MECANICA, panosPara, OPCIONES_PANOS } from '@/lib/baremo';
 import { comprimirImagen, formatoKB } from '@/lib/imagenes';
 import { simboloMoneda } from '@/lib/moneda';
@@ -112,7 +113,7 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
   const [tipoCliente, setTipoCliente] = useState<TipoCliente>('PARTICULAR');
   const [aseguradora, setAseguradora] = useState('Particular');
   const [empresaFlota, setEmpresaFlota] = useState('');
-  const [contacto, setContacto] = useState('');
+  const [contacto, setContacto] = useState<Contacto>({ ...CONTACTO_VACIO });
   const [siniestro, setSiniestro] = useState('');
   const [severidad, setSeveridad] = useState<'LEVE' | 'MEDIO' | 'FUERTE'>('LEVE');
   const [moneda, setMoneda] = useState<'PEN' | 'USD'>('PEN');
@@ -175,7 +176,7 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
     setTipoVehiculo((ck.vehiculo?.tipo as TipoVehiculo) || 'LIVIANO');
     if (ck.tipo_cliente) { setTipoCliente(ck.tipo_cliente); aplicarTarifa(ck.tipo_cliente, ck.aseguradora); }
     setAseguradora(ck.aseguradora || (ck.tipo_cliente === 'PARTICULAR' ? 'Particular' : ''));
-    setEmpresaFlota(ck.empresa_flota ?? ''); setContacto(ck.contacto ?? '');
+    setEmpresaFlota(ck.empresa_flota ?? ''); setContacto(leerContacto(ck.contacto));
     if (ck.severidad) setSeveridad(ck.severidad);
   };
   useEffect(() => { if (checkinInicial && ingresos.length) usarIngreso(checkinInicial); }, [checkinInicial, ingresos.length]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -326,7 +327,13 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
   const totalHoras = lineas.reduce((a, l) => a + n(l.horasHombre), 0);
   const tope = tarifario.tope_panos_liviano ?? 8;
   const hayMecanica = porSeccion('MECANICA').length > 0;
-  const diasTrabajoSugerido = Math.max(1, Math.ceil((totalHoras + totalPanos * HORAS_POR_PANO) / HH_POR_DIA));
+  // Tiempo de cada área, en días de 6 HH: planchado y mecánica por sus horas, pintura por sus paños (3 h c/u)
+  const hhArea = (s: Seccion) => porSeccion(s).reduce((a, l) => a + n(l.horasHombre), 0);
+  const hhPlanchado = hhArea('PLANCHADO'), hhMecanica = hhArea('MECANICA'), hhPintura = totalPanos * HORAS_POR_PANO;
+  const diasDe = (hh: number) => (hh > 0 ? Math.ceil(hh / HH_POR_DIA) : 0);
+  const diasPlanchado = diasDe(hhPlanchado), diasPintura = diasDe(hhPintura), diasMecanica = diasDe(hhMecanica);
+  // Las áreas trabajan una tras otra (planchado → pintura), así que el total es la suma
+  const diasTrabajoSugerido = Math.max(1, diasPlanchado + diasPintura + diasMecanica);
   const diasTrabajoEf = diasTrabajo === '' ? diasTrabajoSugerido : n(diasTrabajo);
   const fechaEntrega = useMemo(() => {
     const d = new Date(); d.setDate(d.getDate() + n(diasRep) + diasTrabajoEf + (hayMecanica ? n(diasMec) : 0));
@@ -385,7 +392,7 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
       checkin_id: checkinId || undefined, numero_ot: numeroOt ?? undefined,
       cliente, vehiculo: { ...vehiculo, tipo: tipoVehiculo },
       tipo_cliente: tipoCliente, aseguradora: aseguradora || 'Particular', empresa_flota: empresaFlota || undefined,
-      contacto: contacto || undefined, numeroSiniestro: siniestro || undefined, severidad,
+      contacto: guardarContacto(contacto), numeroSiniestro: siniestro || undefined, severidad,
       moneda, tipoCambio: n(tipoCambio) > 0 ? n(tipoCambio) : undefined,
       tarifa_pano: n(tarifaPano), tipo_pintura: tipoPintura, descuento_pct: descCorp ? pctCorp : 0, tarifa_hora: n(tarifaHora), valorHora: n(tarifaHora),
       origen_repuestos: origenRep, dias_repuestos: n(diasRep), dias_mecanico: hayMecanica ? n(diasMec) : 0, dias_trabajo: diasTrabajoEf,
@@ -449,12 +456,19 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
             <input className="input" inputMode="numeric" maxLength={11} value={cliente.dni_ruc} onChange={e => setCliente(p => ({ ...p, dni_ruc: e.target.value.replace(/\D/g, '') }))} /></label>
           <label className="block"><span className="label">Celular</span>
             <input className="input" inputMode="tel" value={cliente.telefono} onChange={e => setCliente(p => ({ ...p, telefono: e.target.value }))} /></label>
-          <label className="block"><span className="label">Contacto</span>
-            <input className="input" value={contacto} onChange={e => setContacto(e.target.value)} /></label>
           <label className="block"><span className="label">Flota (si aplica)</span>
             <input className="input" value={empresaFlota} onChange={e => setEmpresaFlota(e.target.value)} placeholder="MB Renting, ALD…" /></label>
           <label className="block"><span className="label">N° siniestro</span>
             <input className="input" value={siniestro} onChange={e => setSiniestro(e.target.value)} /></label>
+          <div className="sm:col-span-2 lg:col-span-4 rounded-lg border border-surface-700 p-3">
+            <p className="label mb-2">Contacto de la empresa / aseguradora</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+              <input className="input" placeholder="Nombre" value={contacto.nombre} onChange={e => setContacto(c => ({ ...c, nombre: e.target.value }))} aria-label="Nombre del contacto" />
+              <input className="input" placeholder="Cargo (perito, ejecutivo…)" value={contacto.cargo} onChange={e => setContacto(c => ({ ...c, cargo: e.target.value }))} aria-label="Cargo del contacto" />
+              <input className="input" placeholder="Número" inputMode="tel" value={contacto.telefono} onChange={e => setContacto(c => ({ ...c, telefono: e.target.value }))} aria-label="Número del contacto" />
+              <input className="input" placeholder="Correo" type="email" value={contacto.email} onChange={e => setContacto(c => ({ ...c, email: e.target.value }))} aria-label="Correo del contacto" />
+            </div>
+          </div>
           <label className="block"><span className="label">Severidad</span>
             <select className="select" value={severidad} onChange={e => setSeveridad(e.target.value as any)}>
               {SEVERIDADES.map(s => <option key={s.id} value={s.id}>{s.label} · hasta {severidades[s.id]?.fotos} fotos</option>)}
@@ -682,6 +696,15 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
             <span className="block text-[11px] text-slate-500 mt-0.5">6 HH = 1 día · paño = 3 h</span></label>
           <label className="block"><span className="label">Días en mecánico</span>
             <input type="number" className="input" value={diasMec} onChange={e => setDiasMec(e.target.value)} disabled={!hayMecanica} /></label>
+          <div className="col-span-2 lg:col-span-5 grid grid-cols-3 gap-2">
+            {([['Planchado', hhPlanchado, diasPlanchado, 'h'], ['Pintura', hhPintura, diasPintura, `h · ${totalPanos.toFixed(2)} paños`], ['Mecánica', hhMecanica, diasMecanica, 'h']] as const).map(([area, hh, d, u]) => (
+              <div key={area} className="rounded-lg border border-surface-700 px-3 py-2">
+                <p className="text-[11px] uppercase tracking-wide text-slate-500">Tiempo de {area.toLowerCase()}</p>
+                <p className="font-bold text-slate-800">{d} día{d === 1 ? '' : 's'}</p>
+                <p className="text-[11px] text-slate-500">{Number(hh).toFixed(1)} {u}</p>
+              </div>
+            ))}
+          </div>
           <div className="text-sm"><span className="label">Entrega aprox.</span><p className="font-semibold text-brand-700 min-h-[44px] flex items-center">{fechaEntrega}</p></div>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 mt-3">

@@ -14,6 +14,7 @@ import HistorialAnterior from '@/components/historial/HistorialAnterior';
 import { useAuthStore } from '@/stores/authStore';
 import { puede } from '@autobody/shared';
 import clsx from 'clsx';
+import { guardarContacto, CONTACTO_VACIO, Contacto } from '@/lib/contacto';
 
 // Inventario de ingreso AB-OP-F-01
 const INVENTARIO: Record<string, string[]> = {
@@ -43,7 +44,7 @@ function NuevoIngreso({ onClose, onCreado }: { onClose: () => void; onCreado: (r
   const [tipoCliente, setTipoCliente] = useState('PARTICULAR');
   const [aseguradora, setAseguradora] = useState('');
   const [empresaFlota, setEmpresaFlota] = useState('');
-  const [contacto, setContacto] = useState('');
+  const [contacto, setContacto] = useState<Contacto>({ ...CONTACTO_VACIO });
   const [severidad, setSeveridad] = useState('LEVE');
   const [servicio, setServicio] = useState('');
   const [combustible, setCombustible] = useState('1/2');
@@ -83,7 +84,7 @@ function NuevoIngreso({ onClose, onCreado }: { onClose: () => void; onCreado: (r
       return rpc('registrar_checkin', {
         p: {
           cliente, vehiculo, tipo_cliente: tipoCliente, aseguradora: tipoCliente === 'PARTICULAR' ? 'Particular' : aseguradora,
-          empresa_flota: empresaFlota, contacto, severidad, tipo_servicio: servicio, combustible, autoriza_traslado: traslado,
+          empresa_flota: empresaFlota, contacto: guardarContacto(contacto), severidad, tipo_servicio: servicio, combustible, autoriza_traslado: traslado,
           observaciones: obs, items, firma_recepcionista_path: fr, firma_cliente_path: fc,
         },
       });
@@ -113,8 +114,16 @@ function NuevoIngreso({ onClose, onCreado }: { onClose: () => void; onCreado: (r
         <label className="block"><span className="label">DNI / RUC</span><input className="input" inputMode="numeric" maxLength={11} value={cliente.dni_ruc} onChange={e => setCliente(p => ({ ...p, dni_ruc: e.target.value.replace(/\D/g, '') }))}
           onBlur={async () => { const c = await buscarCliente(cliente.dni_ruc); if (c) setCliente(p => ({ ...p, nombre: p.nombre || c.nombre, telefono: p.telefono || (c.telefono ?? ''), email: p.email || (c.email ?? '') })); }} /></label>
         <label className="block"><span className="label">Celular</span><input className="input" inputMode="tel" value={cliente.telefono} onChange={e => setCliente(p => ({ ...p, telefono: e.target.value }))} /></label>
-        <label className="block"><span className="label">Contacto</span><input className="input" value={contacto} onChange={e => setContacto(e.target.value)} /></label>
         <label className="block"><span className="label">Correo</span><input className="input" type="email" value={cliente.email} onChange={e => setCliente(p => ({ ...p, email: e.target.value }))} /></label>
+        <div className="sm:col-span-2 lg:col-span-4 rounded-lg border border-surface-700 p-3">
+          <p className="label mb-2">Contacto de la empresa / aseguradora</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+            <input className="input" placeholder="Nombre" value={contacto.nombre} onChange={e => setContacto(c => ({ ...c, nombre: e.target.value }))} aria-label="Nombre del contacto" />
+            <input className="input" placeholder="Cargo (perito, ejecutivo…)" value={contacto.cargo} onChange={e => setContacto(c => ({ ...c, cargo: e.target.value }))} aria-label="Cargo del contacto" />
+            <input className="input" placeholder="Número" inputMode="tel" value={contacto.telefono} onChange={e => setContacto(c => ({ ...c, telefono: e.target.value }))} aria-label="Número del contacto" />
+            <input className="input" placeholder="Correo" type="email" value={contacto.email} onChange={e => setContacto(c => ({ ...c, email: e.target.value }))} aria-label="Correo del contacto" />
+          </div>
+        </div>
         <label className="block sm:col-span-2"><span className="label">Tipo de siniestro / servicio</span><input className="input" value={servicio} onChange={e => setServicio(e.target.value.toUpperCase())} placeholder="SINIESTRO LATERAL LH, MANTENIMIENTO…" /></label>
       </div>
 

@@ -2,6 +2,7 @@ import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { leerSetting } from '@/lib/db';
 import { NIVEL_LABEL } from '@/lib/baremo';
+import { contactoTexto } from '@/lib/contacto';
 
 /** Presupuesto en formato AB-OP-F-02 (proformas por secciones, formato 3). */
 export default function PrintPresupuesto({ q }: { q: any }) {
@@ -14,6 +15,11 @@ export default function PrintPresupuesto({ q }: { q: any }) {
   const sim = usd ? 'US$' : 'S/.';
   const f2 = (v: any) => Number(v || 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const items: any[] = [...(q.items || [])].sort((a, b) => (a.orden ?? 0) - (b.orden ?? 0));
+  // Tiempo por área en días de 6 HH (cada paño de pintura cuenta 3 h)
+  const hh = (s: string) => items.filter(i => i.seccion === s).reduce((a, i) => a + Number(i.horasHombre || 0), 0);
+  const hhPintura = items.filter(i => i.seccion === 'PINTURA').reduce((a, i) => a + Number(i.panos || 0), 0) * 3;
+  const tiempos = ([['Planchado', hh('PLANCHADO')], ['Pintura', hhPintura], ['Mecánica', hh('MECANICA')]] as [string, number][])
+    .filter(([, h]) => h > 0).map(([area, h]) => ({ area, dias: Math.ceil(h / 6) }));
   const sec = (s: string) => items.filter(i => i.seccion === s);
   const sub = (s: string) => sec(s).reduce((a, i) => a + Number(i.subtotal || 0), 0);
   const numero = q.numero_ot ? String(q.numero_ot).padStart(6, '0') : q.numero;
@@ -61,7 +67,7 @@ export default function PrintPresupuesto({ q }: { q: any }) {
           <tr><td className={td + ' font-semibold w-24'}>Placa:</td><td className={td + ' font-mono font-bold'}>{q.vehiculo?.placa}</td>
             <td className={td + ' font-semibold w-28'}>Cliente:</td><td className={td}>{q.cliente?.nombre}</td></tr>
           <tr><td className={td + ' font-semibold'}>Marca:</td><td className={td}>{q.vehiculo?.marca}</td>
-            <td className={td + ' font-semibold'}>Contacto:</td><td className={td}>{q.contacto || q.cliente?.nombre}</td></tr>
+            <td className={td + ' font-semibold'}>Contacto:</td><td className={td}>{contactoTexto(q.contacto) || q.cliente?.nombre}</td></tr>
           <tr><td className={td + ' font-semibold'}>Modelo:</td><td className={td}>{q.vehiculo?.modelo}</td>
             <td className={td + ' font-semibold'}>Celular:</td><td className={td}>{q.cliente?.telefono}</td></tr>
           <tr><td className={td + ' font-semibold'}>Kilometraje:</td><td className={td}>{q.vehiculo?.kilometraje ?? '—'}</td>
@@ -130,6 +136,7 @@ export default function PrintPresupuesto({ q }: { q: any }) {
 
       <div className="mt-4 border border-gray-300 rounded p-2 text-[10px] leading-relaxed">
         <p><b>Tiempo estimado:</b> {q.dias_trabajo ?? q.tiempoEstimadoDias} días de trabajo
+          {tiempos.length > 0 && <> ({tiempos.map(t => `${t.area} ${t.dias} día${t.dias === 1 ? '' : 's'}`).join(' · ')})</>}
           {Number(q.dias_repuestos) > 0 && <> + {q.dias_repuestos} días de repuestos ({q.origen_repuestos === 'IMPORTACION' ? 'importación' : 'Lima'})</>}
           {Number(q.dias_mecanico) > 0 && <> + {q.dias_mecanico} días en mecánico</>}
           {q.fecha_entrega_estimada && <> · <b>Entrega aproximada:</b> {new Date(q.fecha_entrega_estimada + 'T12:00:00').toLocaleDateString('es-PE')}</>}.
