@@ -10,7 +10,8 @@ import HeavyVehicleDiagram from '../vehicle/HeavyVehicleDiagram';
 import ZonePanel from '../vehicle/ZonePanel';
 import { ZONE_BY_ID, ZONES_BY_VIEW, TIPOS_VEHICULO, TipoVehiculo, zonasDeLista } from '../vehicle/vehicleZonesConfig';
 import { buscarPorPlaca } from '@/lib/maestros';
-import { leerContacto, guardarContacto, CONTACTO_VACIO, Contacto } from '@/lib/contacto';
+import { leerContactos, guardarContactos, Contacto } from '@/lib/contacto';
+import ContactosEditor from '@/components/ui/ContactosEditor';
 import { Baremo, DEFAULT_BAREMO, horasPara, redondear2, NivelDanio, categoriaDe, CATS_MECANICA, panosPara, OPCIONES_PANOS } from '@/lib/baremo';
 import { comprimirImagen, formatoKB } from '@/lib/imagenes';
 import { simboloMoneda } from '@/lib/moneda';
@@ -113,7 +114,7 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
   const [tipoCliente, setTipoCliente] = useState<TipoCliente>('PARTICULAR');
   const [aseguradora, setAseguradora] = useState('Particular');
   const [empresaFlota, setEmpresaFlota] = useState('');
-  const [contacto, setContacto] = useState<Contacto>({ ...CONTACTO_VACIO });
+  const [contactos, setContactos] = useState<Contacto[]>([]);
   const [siniestro, setSiniestro] = useState('');
   const [severidad, setSeveridad] = useState<'LEVE' | 'MEDIO' | 'FUERTE'>('LEVE');
   const [moneda, setMoneda] = useState<'PEN' | 'USD'>('PEN');
@@ -176,7 +177,7 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
     setTipoVehiculo((ck.vehiculo?.tipo as TipoVehiculo) || 'LIVIANO');
     if (ck.tipo_cliente) { setTipoCliente(ck.tipo_cliente); aplicarTarifa(ck.tipo_cliente, ck.aseguradora); }
     setAseguradora(ck.aseguradora || (ck.tipo_cliente === 'PARTICULAR' ? 'Particular' : ''));
-    setEmpresaFlota(ck.empresa_flota ?? ''); setContacto(leerContacto(ck.contacto));
+    setEmpresaFlota(ck.empresa_flota ?? ''); setContactos(leerContactos(ck.contacto));
     if (ck.severidad) setSeveridad(ck.severidad);
   };
   useEffect(() => { if (checkinInicial && ingresos.length) usarIngreso(checkinInicial); }, [checkinInicial, ingresos.length]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -392,7 +393,7 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
       checkin_id: checkinId || undefined, numero_ot: numeroOt ?? undefined,
       cliente, vehiculo: { ...vehiculo, tipo: tipoVehiculo },
       tipo_cliente: tipoCliente, aseguradora: aseguradora || 'Particular', empresa_flota: empresaFlota || undefined,
-      contacto: guardarContacto(contacto), numeroSiniestro: siniestro || undefined, severidad,
+      contacto: guardarContactos(contactos), numeroSiniestro: siniestro || undefined, severidad,
       moneda, tipoCambio: n(tipoCambio) > 0 ? n(tipoCambio) : undefined,
       tarifa_pano: n(tarifaPano), tipo_pintura: tipoPintura, descuento_pct: descCorp ? pctCorp : 0, tarifa_hora: n(tarifaHora), valorHora: n(tarifaHora),
       origen_repuestos: origenRep, dias_repuestos: n(diasRep), dias_mecanico: hayMecanica ? n(diasMec) : 0, dias_trabajo: diasTrabajoEf,
@@ -460,15 +461,7 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
             <input className="input" value={empresaFlota} onChange={e => setEmpresaFlota(e.target.value)} placeholder="MB Renting, ALD…" /></label>
           <label className="block"><span className="label">N° siniestro</span>
             <input className="input" value={siniestro} onChange={e => setSiniestro(e.target.value)} /></label>
-          <div className="sm:col-span-2 lg:col-span-4 rounded-lg border border-surface-700 p-3">
-            <p className="label mb-2">Contacto de la empresa / aseguradora</p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-              <input className="input" placeholder="Nombre" value={contacto.nombre} onChange={e => setContacto(c => ({ ...c, nombre: e.target.value }))} aria-label="Nombre del contacto" />
-              <input className="input" placeholder="Cargo (perito, ejecutivo…)" value={contacto.cargo} onChange={e => setContacto(c => ({ ...c, cargo: e.target.value }))} aria-label="Cargo del contacto" />
-              <input className="input" placeholder="Número" inputMode="tel" value={contacto.telefono} onChange={e => setContacto(c => ({ ...c, telefono: e.target.value }))} aria-label="Número del contacto" />
-              <input className="input" placeholder="Correo" type="email" value={contacto.email} onChange={e => setContacto(c => ({ ...c, email: e.target.value }))} aria-label="Correo del contacto" />
-            </div>
-          </div>
+          <ContactosEditor className="sm:col-span-2 lg:col-span-4" value={contactos} onChange={setContactos} />
           <label className="block"><span className="label">Severidad</span>
             <select className="select" value={severidad} onChange={e => setSeveridad(e.target.value as any)}>
               {SEVERIDADES.map(s => <option key={s.id} value={s.id}>{s.label} · hasta {severidades[s.id]?.fotos} fotos</option>)}

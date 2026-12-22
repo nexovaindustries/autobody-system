@@ -2,7 +2,7 @@ import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { leerSetting } from '@/lib/db';
 import { NIVEL_LABEL } from '@/lib/baremo';
-import { contactoTexto } from '@/lib/contacto';
+import { contactosTexto } from '@/lib/contacto';
 
 /** Presupuesto en formato AB-OP-F-02 (proformas por secciones, formato 3). */
 export default function PrintPresupuesto({ q }: { q: any }) {
@@ -67,7 +67,7 @@ export default function PrintPresupuesto({ q }: { q: any }) {
           <tr><td className={td + ' font-semibold w-24'}>Placa:</td><td className={td + ' font-mono font-bold'}>{q.vehiculo?.placa}</td>
             <td className={td + ' font-semibold w-28'}>Cliente:</td><td className={td}>{q.cliente?.nombre}</td></tr>
           <tr><td className={td + ' font-semibold'}>Marca:</td><td className={td}>{q.vehiculo?.marca}</td>
-            <td className={td + ' font-semibold'}>Contacto:</td><td className={td}>{contactoTexto(q.contacto) || q.cliente?.nombre}</td></tr>
+            <td className={td + ' font-semibold'}>Contacto:</td><td className={td}>{contactosTexto(q.contacto).length ? contactosTexto(q.contacto).map((c, i) => <div key={i}>{c}</div>) : q.cliente?.nombre}</td></tr>
           <tr><td className={td + ' font-semibold'}>Modelo:</td><td className={td}>{q.vehiculo?.modelo}</td>
             <td className={td + ' font-semibold'}>Celular:</td><td className={td}>{q.cliente?.telefono}</td></tr>
           <tr><td className={td + ' font-semibold'}>Kilometraje:</td><td className={td}>{q.vehiculo?.kilometraje ?? '—'}</td>
