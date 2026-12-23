@@ -4,7 +4,9 @@ import { toast } from 'react-hot-toast';
 import { Plus, Ban } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { rpc, dinero, fechaHora, hoyLima } from '@/lib/db';
-import { Page, PageHeader, Modal, Tabla, Badge, Field } from '@/components/ui/kit';
+import { useBorrador, AvisoBorrador } from '@/lib/borrador';
+import { Page, PageHeader, Modal, Tabla, Badge, Field, Tabs } from '@/components/ui/kit';
+import LibroCaja, { CAJAS, type Caja } from '@/components/caja/LibroCaja';
 import { useAuthStore } from '@/stores/authStore';
 import { puede } from '@autobody/shared';
 
@@ -15,6 +17,7 @@ function NuevoCobro({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient();
   const [ot, setOt] = useState('');
   const [f, setF] = useState({ concepto: 'PARTICULAR', medio: 'EFECTIVO', banco: '', operacion_numero: '', moneda: 'PEN', tipo_cambio: '', monto: '', pagador: '', fecha: hoyLima() });
+  const b = useBorrador('cobro', { ot, f }, v => { setOt(v.ot); setF(v.f); });
   const { data: orden } = useQuery({
     queryKey: ['orden-ot', ot],
     enabled: ot.length >= 4,
@@ -27,12 +30,13 @@ function NuevoCobro({ onClose }: { onClose: () => void }) {
         cliente_id: (orden as any)?.clienteId, numero_ot: ot || null, pagador: f.pagador || (orden as any)?.cliente?.nombre, pagador_doc: (orden as any)?.cliente?.dni_ruc,
       },
     }),
-    onSuccess: () => { toast.success('Cobro registrado'); qc.invalidateQueries({ queryKey: ['cobros'] }); onClose(); },
+    onSuccess: () => { b.limpiar(); toast.success('Cobro registrado'); qc.invalidateQueries({ queryKey: ['cobros'] }); qc.invalidateQueries({ queryKey: ['caja'] }); onClose(); },
     onError: (e: any) => toast.error(e.message),
   });
   const o: any = orden;
   return (
     <Modal title="Registrar cobro" onClose={onClose}>
+      <AvisoBorrador b={b} />
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <Field label="O.T."><input className="input font-mono" inputMode="numeric" value={ot} onChange={e => setOt(e.target.value.replace(/\D/g, ''))} placeholder="12515" /></Field>
         <div className="text-sm self-end min-h-[44px] flex items-center">
@@ -50,7 +54,7 @@ function NuevoCobro({ onClose }: { onClose: () => void }) {
         <Field label="Pagador"><input className="input" value={f.pagador} onChange={e => setF({ ...f, pagador: e.target.value })} placeholder={o?.cliente?.nombre || 'Cliente / aseguradora'} /></Field>
         <Field label="Fecha"><input className="input" type="date" value={f.fecha} onChange={e => setF({ ...f, fecha: e.target.value })} /></Field>
       </div>
-      <p className="text-xs text-slate-500 mt-3">Genera su asiento contable (caja o banco contra cuentas por cobrar) en la misma operación.</p>
+      <p className="text-xs text-slate-500 mt-3">El efectivo entra a la caja de cobranzas de su moneda. Es control interno: no genera asiento contable.</p>
       <div className="flex justify-end gap-2 mt-4">
         <button className="btn-secondary" onClick={onClose}>Cancelar</button>
         <button className="btn-primary" disabled={m.isPending || !(Number(f.monto) > 0)} onClick={() => m.mutate()}>{m.isPending ? 'Guardando…' : 'Registrar cobro'}</button>
@@ -59,7 +63,7 @@ function NuevoCobro({ onClose }: { onClose: () => void }) {
   );
 }
 
-export default function CajaPage() {
+function Cobros() {
   const [desde, setDesde] = useState(hoyLima());
   const [hasta, setHasta] = useState(hoyLima());
   const [nuevo, setNuevo] = useState(false);
@@ -75,7 +79,7 @@ export default function CajaPage() {
 
   const anular = useMutation({
     mutationFn: (id: string) => { const motivo = window.prompt('Motivo de la anulación'); if (!motivo) throw new Error('Anulación cancelada'); return rpc('anular_cobro', { p_id: id, p_motivo: motivo }); },
-    onSuccess: () => { toast.success('Cobro anulado (con asiento de reversión)'); qc.invalidateQueries({ queryKey: ['cobros'] }); },
+    onSuccess: () => { toast.success('Cobro anulado'); qc.invalidateQueries({ queryKey: ['cobros'] }); qc.invalidateQueries({ queryKey: ['caja'] }); },
     onError: (e: any) => toast.error(e.message),
   });
 
@@ -89,12 +93,12 @@ export default function CajaPage() {
   }, [cobros]);
 
   return (
-    <Page>
-      <PageHeader title="Caja y cobranzas" subtitle="Deducibles, montos de seguro y particulares">
+    <>
+      <div className="flex flex-wrap gap-2 mb-4">
         <input type="date" className="input w-40" value={desde} onChange={e => setDesde(e.target.value)} />
         <input type="date" className="input w-40" value={hasta} onChange={e => setHasta(e.target.value)} />
         {puede(rol, ['CONTABILIDAD', 'VENTAS', 'RECEPCIONISTA']) && <button className="btn-primary gap-2" onClick={() => setNuevo(true)}><Plus size={16} /> Registrar cobro</button>}
-      </PageHeader>
+      </div>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
         {['Caja S/.', 'Caja US$', 'Banco S/.', 'Banco US$'].map(k => (
           <div key={k} className="card p-4"><p className="label">{k}</p><p className="text-xl font-bold font-mono">{(resumen[k] || 0).toLocaleString('es-PE', { minimumFractionDigits: 2 })}</p></div>
@@ -115,6 +119,20 @@ export default function CajaPage() {
         ]}
       />
       {nuevo && <NuevoCobro onClose={() => setNuevo(false)} />}
+    </>
+  );
+}
+
+export default function CajaPage() {
+  const rol = useAuthStore(s => s.user?.role);
+  const [tab, setTab] = useState<'cobros' | Caja>('cobros');
+  const chica = puede(rol, ['CONTABILIDAD', 'GERENCIA']);
+  return (
+    <Page>
+      <PageHeader title="Caja y cobranzas" subtitle="Cobros y cajas de manejo interno" />
+      <Tabs value={tab} onChange={setTab} opciones={[{ id: 'cobros', label: 'Cobros' },
+        ...(Object.keys(CAJAS) as Caja[]).filter(c => c !== 'CHICA' || chica).map(c => ({ id: c, label: CAJAS[c] }))]} />
+      {tab === 'cobros' ? <Cobros /> : <LibroCaja key={tab} caja={tab} />}
     </Page>
   );
 }

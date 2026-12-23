@@ -8,6 +8,7 @@ import { supabase } from '@/lib/supabase';
 import { rpc, fechaHora } from '@/lib/db';
 import { Modal, Tabs, Badge } from '@/components/ui/kit';
 import { useAuthStore } from '@/stores/authStore';
+import { useBorrador, AvisoBorrador } from '@/lib/borrador';
 import clsx from 'clsx';
 
 const ESTADOS_COMERCIALES: OrderStatus[] = [
@@ -38,6 +39,7 @@ function Produccion({ order }: { order: any }) {
   const [etapa, setEtapa] = useState('ESPERA_PROGRAMACION');
   const [resp, setResp] = useState('');
   const [nota, setNota] = useState('');
+  useBorrador(`etapa-${order.id}`, nota, setNota);
   const { data: etapas = [] } = useQuery({
     queryKey: ['etapas', order.id],
     queryFn: async () => (await supabase.from('order_stages').select('*').eq('orden_id', order.id).order('created_at')).data ?? [],
@@ -103,9 +105,10 @@ function EstadoComercial({ order, onClose }: { order: any; onClose: () => void }
   const qc = useQueryClient();
   const [status, setStatus] = useState<OrderStatus>(order.status);
   const [mensaje, setMensaje] = useState(order.mensajeCliente ?? '');
+  const b = useBorrador(`estado-${order.id}`, mensaje, setMensaje);
   const m = useMutation({
     mutationFn: () => api.patch(`/orders/${order.id}/status`, { status, mensaje }),
-    onSuccess: () => { toast.success('Estado actualizado'); qc.invalidateQueries({ queryKey: ['orders'] }); onClose(); },
+    onSuccess: () => { b.limpiar(); toast.success('Estado actualizado'); qc.invalidateQueries({ queryKey: ['orders'] }); onClose(); },
     onError: (e: any) => toast.error(e?.response?.data?.error || e.message),
   });
   return (
@@ -120,6 +123,7 @@ function EstadoComercial({ order, onClose }: { order: any; onClose: () => void }
       </div>
       <label className="block"><span className="label">Mensaje para el cliente (portal)</span>
         <textarea className="input resize-none" rows={3} value={mensaje} onChange={e => setMensaje(e.target.value)} /></label>
+      <div className="mt-2"><AvisoBorrador b={b} /></div>
       <div className="flex justify-end gap-2 mt-4">
         <button className="btn-secondary" onClick={onClose}>Cerrar</button>
         <button className="btn-primary" disabled={m.isPending} onClick={() => m.mutate()}>Guardar estado</button>

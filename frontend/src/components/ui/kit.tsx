@@ -127,7 +127,7 @@ export function Tabla<T>({ filas, columnas, vacio = 'Sin registros', clave, onFi
 export function Tabs<T extends string>({ value, onChange, opciones }: { value: T; onChange: (v: T) => void; opciones: { id: T; label: string }[] }) {
   const grupo = useId();
   return (
-    <div className="flex gap-1 bg-surface-900 border border-surface-800 rounded-xl p-1 mb-4 overflow-x-auto">
+    <div className="flex gap-1 bg-surface-900 border border-surface-800 rounded-xl p-1 mb-4 overflow-x-auto lg:flex-wrap">
       {opciones.map(o => (
         <button
           key={o.id}

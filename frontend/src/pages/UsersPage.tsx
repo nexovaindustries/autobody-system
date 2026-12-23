@@ -7,6 +7,7 @@ import clsx from 'clsx';
 import { api, invocarUsuarios } from '@/lib/api';
 import { UserRole, ROLE_LABELS } from '@autobody/shared';
 import { useAuthStore } from '@/stores/authStore';
+import { useBorrador, AvisoBorrador } from '@/lib/borrador';
 import { Page, PageHeader, Modal, Field, Badge } from '@/components/ui/kit';
 
 const ROLE_COLORS: Record<string, string> = {
@@ -41,13 +42,15 @@ const resultado = async (p: Promise<{ data: any }>) => {
 function CrearUsuario({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient();
   const [f, setF] = useState({ name: '', dni: '', role: 'TECNICO' as UserRole });
+  const b = useBorrador('usuario', f, setF);
   const m = useMutation({
     mutationFn: () => resultado(api.post('/users', f)),
-    onSuccess: () => { toast.success('Usuario creado: entra con su DNI y la clave inicial'); qc.invalidateQueries({ queryKey: ['users'] }); onClose(); },
+    onSuccess: () => { b.limpiar(); toast.success('Usuario creado: entra con su DNI y la clave inicial'); qc.invalidateQueries({ queryKey: ['users'] }); onClose(); },
     onError: (e: any) => toast.error(e.message),
   });
   return (
     <Modal title="Nuevo usuario" onClose={onClose} ancho="max-w-md">
+      <AvisoBorrador b={b} />
       <div className="flex flex-col gap-3">
         <Field label="Apellidos y nombres"><input className="input uppercase" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></Field>
         <Field label="DNI (será su usuario)"><input className="input font-mono" inputMode="numeric" maxLength={8} value={f.dni} onChange={e => setF({ ...f, dni: e.target.value.replace(/\D/g, '') })} /></Field>

@@ -18,6 +18,7 @@ import { simboloMoneda } from '@/lib/moneda';
 import {
   leerSetting, TIPOS_CLIENTE, SEVERIDADES, Tarifario, TARIFARIO_DEFECTO, Severidades, SEVERIDADES_DEFECTO, Tiempos, TIEMPOS_DEFECTO,
 } from '@/lib/db';
+import { useBorrador, AvisoBorrador } from '@/lib/borrador';
 import clsx from 'clsx';
 
 type Seccion = 'REPUESTO' | 'PLANCHADO' | 'PINTURA' | 'MECANICA';
@@ -146,6 +147,21 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
   const [piezas, setPiezas] = useState<Pieza[]>([]);
   const [lineas, setLineas] = useState<Linea[]>([]);
 
+  // Autoguardado: recupera la proforma a medio hacer (las fotos no, por su tamaño)
+  const recuperada = useRef(false);
+  const borrador = useBorrador(`proforma-${checkinInicial ?? 'nueva'}`,
+    { checkinId, numeroOt, cliente, vehiculo, tipoVehiculo, tipoCliente, aseguradora, empresaFlota, contactos, siniestro, severidad, moneda, tipoCambio, tarifaPano, tipoPintura,
+      tarifaHora, origenRep, diasRep, diasMec, diasTrabajo, notas, validez, descCorp, piezas, lineas },
+    v => {
+      recuperada.current = true;
+      setCheckinId(v.checkinId); setNumeroOt(v.numeroOt); setCliente(v.cliente); setVehiculo(v.vehiculo); setTipoVehiculo(v.tipoVehiculo); setTipoCliente(v.tipoCliente);
+      setAseguradora(v.aseguradora); setEmpresaFlota(v.empresaFlota); setContactos(v.contactos); setSiniestro(v.siniestro); setSeveridad(v.severidad); setMoneda(v.moneda);
+      setTipoCambio(v.tipoCambio); setTarifaPano(v.tarifaPano); setTipoPintura(v.tipoPintura); setTarifaHora(v.tarifaHora); setOrigenRep(v.origenRep); setDiasRep(v.diasRep);
+      setDiasMec(v.diasMec); setDiasTrabajo(v.diasTrabajo); setNotas(v.notas); setValidez(v.validez); setDescCorp(v.descCorp); setPiezas(v.piezas); setLineas(v.lineas);
+    },
+    // Con solo lo que se precarga no hay nada que recuperar
+    !lineas.length && !notas && (checkinInicial ? checkinId === checkinInicial : !cliente.nombre && !vehiculo.placa));
+
   // Tarifas y moneda según el tipo de cliente
   // Tarifa del tipo de cliente; si la aseguradora / flota tiene precios propios (Configuración), mandan esos
   const aplicarTarifa = (t: TipoCliente, pagador?: string) => {
@@ -157,7 +173,7 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
       l.seccion === 'PINTURA' ? { ...l, costo_unitario: panoCon(tf.pano) }
         : (l.seccion === 'PLANCHADO' || l.seccion === 'MECANICA') && n(l.horasHombre) > 0 ? { ...l, costo_unitario: tf.hora } : l));
   };
-  useEffect(() => { if (cfg) aplicarTarifa(tipoCliente); }, [cfg]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (cfg && !recuperada.current) aplicarTarifa(tipoCliente); }, [cfg]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const cambiarTipoCliente = (t: TipoCliente) => {
     setTipoCliente(t);
@@ -180,7 +196,7 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
     setEmpresaFlota(ck.empresa_flota ?? ''); setContactos(leerContactos(ck.contacto));
     if (ck.severidad) setSeveridad(ck.severidad);
   };
-  useEffect(() => { if (checkinInicial && ingresos.length) usarIngreso(checkinInicial); }, [checkinInicial, ingresos.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (checkinInicial && ingresos.length && !recuperada.current) usarIngreso(checkinInicial); }, [checkinInicial, ingresos.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const generarLineas = (pz: Pieza, previas: Linea[]): Linea[] => {
     const zona = ZONE_BY_ID[pz.zonaId];
@@ -372,6 +388,7 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
   const mutation = useMutation({
     mutationFn: (data: unknown) => api.post('/quotations', data).then(r => r.data),
     onSuccess: (data) => {
+      borrador.limpiar();
       toast.success(`Proforma ${data.data.numero} creada`);
       if (data.data.fotosFallidas > 0) toast.error(`${data.data.fotosFallidas} foto(s) no se pudieron subir`);
       queryClient.invalidateQueries({ queryKey: ['quotations'] });
@@ -419,6 +436,11 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
 
   return (
     <form onSubmit={guardar} className="flex flex-col gap-5">
+      <AvisoBorrador b={{ recuperado: borrador.recuperado, descartar: () => {
+        borrador.descartar();
+        recuperada.current = false;
+        if (checkinInicial) usarIngreso(checkinInicial); else aplicarTarifa('PARTICULAR');
+      } }} />
       {/* 1. Ingreso / cliente / vehículo */}
       <div className="card p-4">
         <h3 className="font-semibold text-slate-800 mb-3 text-sm uppercase tracking-wider">1 · Ingreso, cliente y vehículo</h3>

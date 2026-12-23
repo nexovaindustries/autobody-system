@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
-import { Plus, Trash2, Send, Printer, FileCode, FileCheck2, AlertTriangle, RefreshCw } from 'lucide-react';
+import { Plus, Trash2, Send, Ban, Printer, FileCode, FileCheck2, AlertTriangle, RefreshCw } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { rpc, dinero, fecha, hoyLima, leerSetting } from '@/lib/db';
+import { useBorrador, AvisoBorrador } from '@/lib/borrador';
+import { BuscadorTercero, type Tercero } from '@/components/ui/Buscador';
 import { Page, PageHeader, Modal, Tabla, Badge, Field, SelectorMes } from '@/components/ui/kit';
 import PrintComprobante from '@/components/comprobantes/PrintComprobante';
 import { useAuthStore } from '@/stores/authStore';
@@ -36,6 +38,8 @@ function Emitir({ onClose, onEmitido }: { onClose: () => void; onEmitido: (id: s
   });
   const [detraccion, setDetraccion] = useState<boolean | null>(null);
   const [lineas, setLineas] = useState<Linea[]>([lineaVacia()]);
+  const b = useBorrador('comprobante', { ot, f, detraccion, lineas }, v => { setOt(v.ot); setF(v.f); setDetraccion(v.detraccion); setLineas(v.lineas); });
+  const usarCliente = (x: Tercero) => setF(p => ({ ...p, receptor_doc: x.doc, receptor_nombre: x.nombre, receptor_direccion: x.direccion ?? p.receptor_direccion }));
   const total = r2(lineas.reduce((a, l) => a + r2((Number(l.cantidad) || 0) * (Number(l.precio) || 0)), 0));
   const totalPen = total * (f.moneda === 'USD' ? Number(f.tipo_cambio) || 0 : 1);
   const { data: cfgSunat } = useQuery({ queryKey: ['cfg-sunat'], queryFn: () => leerSetting<any>('sunat', {}) });
@@ -84,12 +88,13 @@ function Emitir({ onClose, onEmitido }: { onClose: () => void; onEmitido: (id: s
 
   const m = useMutation({
     mutationFn: () => rpc<any>('emitir_comprobante', { p: {
-      ...f, tipo_cambio: f.tipo_cambio || null, referencia_id: f.referencia_id || null, fecha_vencimiento: f.fecha_vencimiento || null,
+      ...f, receptor_doc: f.receptor_doc.trim(), tipo_cambio: f.tipo_cambio || null, referencia_id: f.referencia_id || null, fecha_vencimiento: f.fecha_vencimiento || null,
       detraccion: conDetraccion, detraccion_porcentaje: pctDetr,
       items: lineas.filter(l => l.descripcion.trim() && Number(l.precio) > 0).map(l => ({ descripcion: l.descripcion, cantidad: Number(l.cantidad) || 1, precio: Number(l.precio), unidad: l.unidad })),
       orden_id: (orden as any)?.id, cotizacion_id: (orden as any)?.cotizacionId, cliente_id: (orden as any)?.clienteId,
     } }),
     onSuccess: (r: any) => {
+      b.limpiar();
       toast.success(`Emitido ${r.serie}-${r.numero}. Enviando a SUNAT…`);
       qc.invalidateQueries({ queryKey: ['cpe'] });
       onEmitido(r.id);
@@ -104,6 +109,7 @@ function Emitir({ onClose, onEmitido }: { onClose: () => void; onEmitido: (id: s
 
   return (
     <Modal title="Emitir comprobante electrónico" onClose={onClose} ancho="max-w-4xl">
+      <AvisoBorrador b={b} />
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
         <Field label="Tipo"><select className="select" value={f.tipo} onChange={e => { setF({ ...f, tipo: e.target.value }); setDetraccion(null); }}>{Object.entries(TIPO).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
         {f.tipo !== '07' ? (
@@ -126,8 +132,8 @@ function Emitir({ onClose, onEmitido }: { onClose: () => void; onEmitido: (id: s
         <Field label="Fecha de emisión"><input className="input" type="date" value={f.fecha_emision} onChange={e => setF({ ...f, fecha_emision: e.target.value })} /></Field>
         {f.tipo !== '07' && (
           <>
-            <Field label={f.tipo === '01' ? 'RUC del cliente *' : 'DNI / RUC (desde S/ 700)'}><input className="input font-mono" inputMode="numeric" maxLength={11} value={f.receptor_doc} onChange={e => setF({ ...f, receptor_doc: e.target.value.replace(/\D/g, '') })} /></Field>
-            <Field label="Razón social / nombre" className="sm:col-span-2"><input className="input" value={f.receptor_nombre} onChange={e => setF({ ...f, receptor_nombre: e.target.value })} /></Field>
+            <Field label={f.tipo === '01' ? 'RUC del cliente *' : 'DNI / RUC (desde S/ 700)'}><BuscadorTercero ambito="CLIENTE" valor={f.receptor_doc} placeholder="Número o nombre" onTexto={v => setF({ ...f, receptor_doc: v })} onElegir={usarCliente} /></Field>
+            <Field label="Razón social / nombre" className="sm:col-span-2"><BuscadorTercero ambito="CLIENTE" valor={f.receptor_nombre} placeholder="Buscar en el padrón" onTexto={v => setF({ ...f, receptor_nombre: v })} onElegir={usarCliente} /></Field>
             <Field label="Dirección del cliente"><input className="input" value={f.receptor_direccion} onChange={e => setF({ ...f, receptor_direccion: e.target.value })} /></Field>
           </>
         )}
@@ -180,13 +186,59 @@ function Emitir({ onClose, onEmitido }: { onClose: () => void; onEmitido: (id: s
   );
 }
 
+/** Consulta o envía la baja a SUNAT. La respuesta puede tardar: también la revisa la cola automática. */
+async function tramitarBaja(id: string) {
+  const { data, error } = await supabase.functions.invoke('sunat', { body: { accion: 'baja', id } });
+  if (error) throw new Error(error.message);
+  return data as { baja: string | null; descripcion?: string };
+}
+
+function Anular({ f, dias, onClose }: { f: any; dias: number; onClose: () => void }) {
+  const qc = useQueryClient();
+  const [motivo, setMotivo] = useState('');
+  const aceptado = f.sunat_estado === 'ACEPTADO';
+  const m = useMutation({
+    mutationFn: async () => {
+      const r = await rpc<{ resultado: string }>('anular_comprobante', { p_id: f.id, p_motivo: motivo });
+      if (r.resultado === 'ANULADO') return 'Comprobante anulado';
+      try {
+        const b = await tramitarBaja(f.id);
+        if (b.baja === 'RECHAZADA') throw new Error(`SUNAT rechazó la baja: ${b.descripcion}`);
+        return b.baja === 'ACEPTADA' ? 'SUNAT aceptó la baja: comprobante anulado' : 'Baja en trámite con SUNAT: el estado se actualiza solo';
+      } catch (e: any) {
+        if (String(e.message).startsWith('SUNAT rechazó')) throw e;
+        return 'Baja pedida. No se pudo enviar ahora: queda en cola';
+      }
+    },
+    onSuccess: t => { toast.success(t, { duration: 6000 }); onClose(); },
+    onError: (e: any) => toast.error(e.message, { duration: 7000 }),
+    onSettled: () => { qc.invalidateQueries({ queryKey: ['cpe'] }); qc.invalidateQueries({ queryKey: ['cpe-referencia'] }); },
+  });
+  return (
+    <Modal title={`Anular ${f.serie}-${f.numero}`} onClose={onClose} ancho="max-w-md">
+      <p className="text-sm text-slate-600 mb-3">{f.receptor_nombre} · <b>{dinero(f.total, f.moneda)}</b> · emitido el {fecha(f.fecha_emision)}</p>
+      <p className="text-sm text-slate-600 mb-3">{aceptado
+        ? `SUNAT ya lo aceptó, así que se le comunica la baja. Se puede hasta ${dias} días después de la emisión; pasado ese plazo corresponde una nota de crédito. Queda anulado cuando SUNAT responda.`
+        : 'SUNAT no lo ha aceptado, así que se anula solo en el sistema. El número no se vuelve a usar.'}</p>
+      <Field label="Motivo"><input className="input" value={motivo} maxLength={100} autoFocus onChange={e => setMotivo(e.target.value)} placeholder="Ej.: error en los datos del cliente" /></Field>
+      <div className="flex justify-end gap-2 mt-4">
+        <button className="btn-secondary" onClick={onClose}>Cancelar</button>
+        <button className="btn-primary bg-red-600 hover:bg-red-700" disabled={m.isPending || motivo.trim().length < 3} onClick={() => m.mutate()}>{m.isPending ? 'Anulando…' : aceptado ? 'Dar de baja en SUNAT' : 'Anular'}</button>
+      </div>
+    </Modal>
+  );
+}
+
 function EstadoSunat({ f }: { f: any }) {
+  if (f.estado === 'ANULADO') return <span className="inline-flex flex-col gap-0.5" title={f.baja_motivo}><Badge tono="rojo">ANULADO</Badge><span className="text-[10px] text-slate-500">{f.baja_estado === 'ACEPTADA' ? 'Baja aceptada por SUNAT' : 'Solo en el sistema'}</span></span>;
+  if (['PENDIENTE', 'ENVIADA'].includes(f.baja_estado)) return <span className="inline-flex flex-col gap-0.5" title={[f.baja_motivo, f.baja_error].filter(Boolean).join('\n')}><Badge tono="ambar">BAJA EN TRÁMITE</Badge>{f.baja_error && <span className="text-[10px] text-slate-500 max-w-[200px] truncate">{f.baja_error}</span>}</span>;
   const tono = f.sunat_estado === 'ACEPTADO' ? 'verde' : f.sunat_estado === 'RECHAZADO' ? 'rojo' : f.sunat_estado === 'ENVIADO' ? 'azul' : 'ambar';
   const texto = f.sunat_estado === 'ENVIADO' ? 'ENVIANDO' : f.sunat_estado;
   return (
     <span className="inline-flex flex-col gap-0.5" title={[f.sunat_descripcion, f.sunat_ultimo_error, ...(f.sunat_notas ?? [])].filter(Boolean).join('\n')}>
       <Badge tono={tono as any}>{texto}</Badge>
       {f.sunat_estado !== 'ACEPTADO' && f.sunat_ultimo_error && <span className="text-[10px] text-slate-500 max-w-[200px] truncate">{f.sunat_ultimo_error}</span>}
+      {f.baja_estado === 'RECHAZADA' && <span className="text-[10px] text-red-600 max-w-[200px] truncate" title={f.baja_error}>Baja rechazada: {f.baja_error}</span>}
       {f.sunat_estado === 'ACEPTADO' && f.sunat_notas?.length > 0 && <span className="text-[10px] text-amber-700">Con observaciones</span>}
     </span>
   );
@@ -210,7 +262,7 @@ export default function ComprobantesPage() {
       return (await supabase.from('invoices').select('*').gte('fecha_emision', ini).lt('fecha_emision', fin).order('created_at', { ascending: false })).data ?? [];
     },
     // Mientras haya comprobantes en envío, se refresca solo
-    refetchInterval: q => ((q.state.data as any[]) ?? []).some(f => ['PENDIENTE', 'ENVIADO'].includes(f.sunat_estado)) ? 15000 : false,
+    refetchInterval: q => ((q.state.data as any[]) ?? []).some(f => f.estado !== 'ANULADO' && (['PENDIENTE', 'ENVIADO'].includes(f.sunat_estado) || ['PENDIENTE', 'ENVIADA'].includes(f.baja_estado))) ? 15000 : false,
   });
   const { data: estado } = useQuery({
     queryKey: ['sunat-estado'], enabled: puedeEnviar, staleTime: 5 * 60_000,
@@ -229,6 +281,14 @@ export default function ComprobantesPage() {
     },
     onError: (e: any) => { toast.error(`No se pudo enviar ahora (queda en cola): ${e.message}`); qc.invalidateQueries({ queryKey: ['cpe'] }); },
   });
+
+  const baja = useMutation({
+    mutationFn: tramitarBaja,
+    onSuccess: r => { if (r?.baja === 'ACEPTADA') toast.success('SUNAT aceptó la baja'); else if (r?.baja === 'RECHAZADA') toast.error(`Baja rechazada: ${r.descripcion}`); else toast(r?.descripcion ?? 'En trámite', { icon: '⏳' }); },
+    onError: (e: any) => toast.error(e.message),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['cpe'] }),
+  });
+  const [anular, setAnular] = useState<any | null>(null);
 
   const abrirArchivo = async (path: string) => {
     const { data, error } = await supabase.storage.from('cpe').createSignedUrl(path, 120, { download: true });
@@ -249,7 +309,7 @@ export default function ComprobantesPage() {
   }, [imprimir]);
 
   const resumen = useMemo(() => {
-    const fs = filas as any[];
+    const fs = (filas as any[]).filter(f => f.estado !== 'ANULADO');
     return { pendientes: fs.filter(f => ['PENDIENTE', 'ENVIADO', 'OBSERVADO'].includes(f.sunat_estado)).length, rechazados: fs.filter(f => f.sunat_estado === 'RECHAZADO').length };
   }, [filas]);
 
@@ -287,18 +347,22 @@ export default function ComprobantesPage() {
           { titulo: 'SUNAT', celda: (f: any) => <EstadoSunat f={f} /> },
           { titulo: '', celda: (f: any) => (
             <div className="flex gap-1 justify-end" onClick={e => e.stopPropagation()}>
-              {puedeEnviar && ['PENDIENTE', 'OBSERVADO'].includes(f.sunat_estado) && (
+              {puedeEnviar && f.estado !== 'ANULADO' && ['PENDIENTE', 'OBSERVADO'].includes(f.sunat_estado) && (
                 <button className="btn-secondary px-2 min-h-[34px]" title="Enviar a SUNAT ahora" disabled={enviar.isPending} onClick={() => enviar.mutate(f.id)}>
                   {f.sunat_intentos > 0 ? <RefreshCw size={15} /> : <Send size={15} />}</button>
               )}
               <button className="btn-secondary px-2 min-h-[34px]" title="Imprimir" onClick={() => verImpreso(f)}><Printer size={15} /></button>
               {f.xml_path && <button className="btn-secondary px-2 min-h-[34px]" title="XML firmado" onClick={() => abrirArchivo(f.xml_path)}><FileCode size={15} /></button>}
               {f.cdr_path && <button className="btn-secondary px-2 min-h-[34px]" title="Constancia de SUNAT (CDR)" onClick={() => abrirArchivo(f.cdr_path)}><FileCheck2 size={15} /></button>}
+              {puede(rol, ['CONTABILIDAD']) && f.estado !== 'ANULADO' && (['PENDIENTE', 'ENVIADA'].includes(f.baja_estado)
+                ? <button className="btn-secondary px-2 min-h-[34px]" title="Consultar la baja en SUNAT" disabled={baja.isPending} onClick={() => baja.mutate(f.id)}><RefreshCw size={15} /></button>
+                : <button className="btn-secondary px-2 min-h-[34px] text-red-600" title="Anular / dar de baja" aria-label="Anular o dar de baja" onClick={() => setAnular(f)}><Ban size={15} /></button>)}
             </div>
           ) },
         ]}
       />
       {nuevo && <Emitir onClose={() => setNuevo(false)} onEmitido={id => enviar.mutate(id)} />}
+      {anular && <Anular f={anular} dias={Number(cfgSunat?.baja_dias ?? 7)} onClose={() => setAnular(null)} />}
       {imprimir && <PrintComprobante cpe={imprimir.cpe} items={imprimir.items} referencia={imprimir.referencia} empresa={empresa} cuentaBn={cfgSunat?.detraccion?.cuenta_bn} />}
     </Page>
   );
