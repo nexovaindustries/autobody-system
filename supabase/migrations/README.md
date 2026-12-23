@@ -28,6 +28,13 @@ Aplicadas (registro de Supabase, `supabase_migrations`):
 | 20261218 | erp_f10_tarifas_descuento_dashboard · erp_f10_dashboard_planilla | `20261218_erp_f10_tarifas_descuento_dashboard.sql`: tarifa propia por aseguradora/flota (`pagadores.moneda/tarifa_pano/tarifa_hora`) y 17 flotas del sistema anterior; descuento corporativo en `crear_proforma` (`descuento_pct`, `descuento`; subtotal = valor venta neto); `dashboard_finanzas`, `dashboard_detalle`, `dashboard_planilla`, `dashboard_personal` (oficial donde hay asientos, sistema anterior donde no) |
 | 20261222 | erp_f11_usuarios_dni · erp_f11_personal_lista_2026 | `users.dni` y `users.clave_inicial`; ficha de personal con la lista vigente (28 con DNI, cargo, celular y cuenta). Cuentas: Edge Function `usuarios` (create por DNI con clave inicial, reset, cambiar_clave) |
 | 20261222 | erp_f12_reportes_contables · erp_f12_explorador_columna_f (+ `pendiente/carga_explorador.sql`, pegado por el usuario) | `20261222_erp_f12_reportes_contables.sql`: Explorador, Movimiento anual y mensual (`conta_*`, oficial donde hay asientos y sistema anterior donde no); carga del Explorador .xls del sistema anterior (`legado_explorador_subir/aplicar`, sincroniza asiento por asiento). Cuadre 2026 ene-nov: 32 de 32 cuentas al céntimo |
+| **PENDIENTE** | erp_f13_compras_terceros | `20261223_erp_f13_compras_terceros.sql`: `buscar_terceros`, `buscar_cuentas`, proveedores por tipo de documento, clientes con contacto e historial, `guardar_compra`, `compra_cambiar_periodo`, `anular_compra`, `empleado_cambiar_area` |
+| **PENDIENTE** | erp_f14_baja_comprobantes | `20261223_erp_f14_baja_comprobantes.sql`: `anular_comprobante` y estados de baja (RA/RC los envía la Edge Function `sunat`) |
+| **PENDIENTE** | erp_f15_cajas | `20261223_erp_f15_cajas.sql`: cajas de cobranzas soles y dólares y caja chica (internas, sin asiento), transferencias, rendiciones, arqueos; Libro caja y bancos. **`registrar_cobro` deja de generar asiento** |
+| **PENDIENTE** | erp_f16_libros_daot | `20261223_erp_f16_libros_daot.sql`: `guardar_asiento`, `diario_simplificado`, PLE 5.2 y 5.4, `daot_resumen`, `daot_detalle` |
+| **PENDIENTE** | erp_f17_material_pano | `20261223_erp_f17_material_pano.sql`: `control_panos` y ajuste `material_pano` (lija por paño) |
+
+**F13 a F17 no están aplicadas.** Van en ese orden, junto con el frontend y la Edge Function `sunat` de la misma versión: el frontend nuevo no funciona sin ellas.
 
 Pendiente de pegar en el SQL Editor: `../pendiente/seguridad_parte_b.sql`
 (activa RLS en las tablas originales con reglas por rol, quita el acceso anónimo y borra `users.password`).

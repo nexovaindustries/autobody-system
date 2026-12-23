@@ -90,11 +90,15 @@ const NS_COMUNES = {
   'xmlns:ds': 'http://www.w3.org/2000/09/xmldsig#',
   'xmlns:ext': 'urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2',
 };
-const NS_RAIZ = { '01': 'urn:oasis:names:specification:ubl:schema:xsd:Invoice-2', '03': 'urn:oasis:names:specification:ubl:schema:xsd:Invoice-2', '07': 'urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2' };
+type TipoXml = Comprobante['tipo'] | 'RA' | 'RC';
+const NS_SAC = 'urn:sunat:names:specification:ubl:peru:schema:xsd:SunatAggregateComponents-1';
+const NS_RAIZ: Record<TipoXml, string> = { RA: 'urn:sunat:names:specification:ubl:peru:schema:xsd:VoidedDocuments-1', RC: 'urn:sunat:names:specification:ubl:peru:schema:xsd:SummaryDocuments-1',
+  '01': 'urn:oasis:names:specification:ubl:schema:xsd:Invoice-2', '03': 'urn:oasis:names:specification:ubl:schema:xsd:Invoice-2', '07': 'urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2' };
 
 // Declaraciones en orden C14N: primero xmlns, luego xmlns:prefijo en orden alfabético
-function declaraciones(tipo: Comprobante['tipo']): string {
-  const pares: [string, string][] = [['xmlns', NS_RAIZ[tipo]], ...Object.entries(NS_COMUNES).sort(([a], [b]) => (a < b ? -1 : 1))];
+function declaraciones(tipo: TipoXml): string {
+  const ns = tipo === 'RA' || tipo === 'RC' ? { ...NS_COMUNES, 'xmlns:sac': NS_SAC } : NS_COMUNES;
+  const pares: [string, string][] = [['xmlns', NS_RAIZ[tipo]], ...Object.entries(ns).sort(([a], [b]) => (a < b ? -1 : 1))];
   return pares.map(([k, v]) => ` ${k}="${escAttr(v)}"`).join('');
 }
 
@@ -328,7 +332,7 @@ export function leerPfx(pfxBase64: string, clave: string): Certificado {
 const sha256B64 = (s: string) => { const md = forge.md.sha256.create(); md.update(s, 'utf8'); return forge.util.encode64(md.digest().getBytes()); };
 
 /** Firma envuelta (enveloped) RSA-SHA256 dentro de ext:ExtensionContent. */
-export function firmar(xmlCanonico: string, tipo: Comprobante['tipo'], cert: Certificado): { xml: string; hash: string } {
+export function firmar(xmlCanonico: string, tipo: TipoXml, cert: Certificado): { xml: string; hash: string } {
   const hueco = '<ext:ExtensionContent></ext:ExtensionContent>';
   if (xmlCanonico.split(hueco).length !== 2) throw new Error('El XML debe tener un único ExtensionContent vacío');
   // Con la transformación enveloped, el digest se calcula sobre el documento sin la firma: justo este XML
@@ -451,4 +455,107 @@ export async function enviar(e: Empresa, c: Comprobante, cred: Credenciales, cer
     return { estado: 'PENDIENTE', codigo: 'HTTP', descripcion: `Respuesta inesperada de SUNAT: ${texto.slice(0, 300)}`, notas: [], hash, xml, nombre };
   }
   return { estado: codigo ? clasificar(codigo) : 'PENDIENTE', codigo: codigo || faultcode, descripcion: faultstring || faultcode, notas: [], hash, xml, nombre };
+}
+
+// ───────────────────────── Baja de comprobantes ─────────────────────────
+// Facturas (y sus notas): comunicación de baja (RA). Boletas (y sus notas): resumen diario (RC) con estado 3 = anular.
+// Van por sendSummary, que devuelve un ticket; el resultado se consulta con getStatus.
+export interface Baja {
+  clase: 'RA' | 'RC';
+  correlativo: number;
+  fecha_envio: string;       // AAAA-MM-DD
+  fecha_documento: string;   // fecha de emisión del comprobante
+  tipo: Comprobante['tipo'];
+  serie: string;
+  numero: number;
+  motivo: string;
+  // Solo para el resumen diario
+  moneda: 'PEN' | 'USD';
+  base: number;
+  igv: number;
+  total: number;
+  receptor: { tipo_doc: string; numero: string };
+  referencia?: { tipo: '01' | '03'; serie: string; numero: number };
+}
+
+export const idBaja = (b: Pick<Baja, 'clase' | 'fecha_envio' | 'correlativo'>) => `${b.clase}-${b.fecha_envio.replace(/-/g, '')}-${b.correlativo}`;
+
+export function construirBaja(e: Empresa, b: Baja): string {
+  const ra = b.clase === 'RA', cur = { currencyID: b.moneda };
+  const detalle = ra
+    ? el('sac:VoidedDocumentsLine', null,
+      t('cbc:LineID', 1), t('cbc:DocumentTypeCode', b.tipo), t('sac:DocumentSerialID', b.serie), t('sac:DocumentNumberID', b.numero),
+      t('sac:VoidReasonDescription', limpio(b.motivo).slice(0, 100)))
+    : el('sac:SummaryDocumentsLine', null,
+      t('cbc:LineID', 1), t('cbc:DocumentTypeCode', b.tipo), t('cbc:ID', `${b.serie}-${b.numero}`),
+      el('cac:AccountingCustomerParty', null, t('cbc:CustomerAssignedAccountID', b.receptor.numero || '-'), t('cbc:AdditionalAccountID', b.receptor.tipo_doc)),
+      b.referencia && el('cac:BillingReference', null, el('cac:InvoiceDocumentReference', null,
+        t('cbc:ID', `${b.referencia.serie}-${b.referencia.numero}`), t('cbc:DocumentTypeCode', b.referencia.tipo))),
+      el('cac:Status', null, t('cbc:ConditionCode', '3')),
+      t('sac:TotalAmount', m2(b.total), cur),
+      el('sac:BillingPayment', null, t('cbc:PaidAmount', m2(b.base), cur), t('cbc:InstructionID', '01')),
+      el('cac:TaxTotal', null, t('cbc:TaxAmount', m2(b.igv), cur),
+        el('cac:TaxSubtotal', null, t('cbc:TaxAmount', m2(b.igv), cur),
+          el('cac:TaxCategory', null, el('cac:TaxScheme', null, t('cbc:ID', '1000'), t('cbc:Name', 'IGV'), t('cbc:TaxTypeCode', 'VAT'))))));
+  const cuerpo = [
+    el('ext:UBLExtensions', null, el('ext:UBLExtension', null, el('ext:ExtensionContent', null))),
+    t('cbc:UBLVersionID', '2.0'),
+    t('cbc:CustomizationID', ra ? '1.0' : '1.1'),
+    t('cbc:ID', idBaja(b)),
+    t('cbc:ReferenceDate', b.fecha_documento),
+    t('cbc:IssueDate', b.fecha_envio),
+    firmante(e),
+    el('cac:AccountingSupplierParty', null, t('cbc:CustomerAssignedAccountID', e.ruc), t('cbc:AdditionalAccountID', '6'),
+      el('cac:Party', null, el('cac:PartyLegalEntity', null, t('cbc:RegistrationName', limpio(e.razon_social))))),
+    detalle,
+  ];
+  const raiz = ra ? 'VoidedDocuments' : 'SummaryDocuments';
+  return `<${raiz}${declaraciones(b.clase)}>${cuerpo.join('')}</${raiz}>`;
+}
+
+const falla = (texto: string) => {
+  const faultcode = entre(texto, 'faultcode'), faultstring = desescapar(entre(texto, 'faultstring'));
+  const codigo = (faultcode.match(/(\d{3,4})\s*$/) || faultstring.match(/^\s*(\d{3,4})/) || [])[1] ?? '';
+  return { codigo, descripcion: faultstring || faultcode || `Respuesta inesperada de SUNAT: ${texto.slice(0, 300)}` };
+};
+
+/** Envía la baja (sendSummary). Sin ticket y sin rechazo = se vuelve a intentar con el mismo identificador. */
+export async function enviarBaja(e: Empresa, b: Baja, cred: Credenciales, cert: Certificado, fetchFn: typeof fetch = fetch):
+  Promise<{ ticket: string; codigo: string; descripcion: string; xml: string; nombre: string; rechazada: boolean }> {
+  const nombre = `${e.ruc}-${idBaja(b)}`;
+  const { xml } = firmar(construirBaja(e, b), b.clase, cert);
+  const cuerpo = `<ser:sendSummary><fileName>${nombre}.zip</fileName><contentFile>${aB64(comprimir(nombre, xml))}</contentFile></ser:sendSummary>`;
+  let texto = '';
+  try {
+    const r = await fetchFn(cred.endpoint, { method: 'POST', headers: { 'Content-Type': 'text/xml;charset=UTF-8', SOAPAction: 'urn:sendSummary' }, body: sobre(cred, e.ruc, cuerpo) });
+    texto = await r.text();
+  } catch (err) {
+    return { ticket: '', codigo: 'RED', descripcion: `Sin conexión con SUNAT: ${(err as Error).message}`, xml, nombre, rechazada: false };
+  }
+  const ticket = entre(texto, 'ticket');
+  if (ticket) return { ticket, codigo: '0', descripcion: '', xml, nombre, rechazada: false };
+  const f = falla(texto);
+  return { ticket: '', ...f, xml, nombre, rechazada: clasificar(f.codigo) === 'RECHAZADO' };
+}
+
+/** Consulta el ticket: 98 = en proceso, 0 = aceptado, 99 = con errores (el motivo viene en el CDR). */
+export async function consultarTicket(ruc: string, ticket: string, cred: Credenciales, fetchFn: typeof fetch = fetch):
+  Promise<{ estado: 'EN_PROCESO' | 'ACEPTADA' | 'RECHAZADA'; codigo: string; descripcion: string; cdrZip?: Uint8Array }> {
+  let texto = '';
+  try {
+    const r = await fetchFn(cred.endpoint, { method: 'POST', headers: { 'Content-Type': 'text/xml;charset=UTF-8', SOAPAction: 'urn:getStatus' },
+      body: sobre(cred, ruc, `<ser:getStatus><ticket>${escTexto(ticket)}</ticket></ser:getStatus>`) });
+    texto = await r.text();
+  } catch (err) {
+    return { estado: 'EN_PROCESO', codigo: 'RED', descripcion: `Sin conexión con SUNAT: ${(err as Error).message}` };
+  }
+  const codigo = entre(texto, 'statusCode');
+  if (!codigo) return { estado: 'EN_PROCESO', ...falla(texto) };
+  if (Number(codigo) === 98) return { estado: 'EN_PROCESO', codigo, descripcion: 'SUNAT la está procesando' };
+  const contenido = entre(texto, 'content');
+  let cdrZip: Uint8Array | undefined, cdr = { codigo: '', descripcion: '', notas: [] as string[] };
+  try { if (contenido) { cdrZip = deB64(contenido); cdr = leerCdr(cdrZip); } } catch { cdrZip = undefined; }
+  // Manda el CDR; sin CDR legible solo vale un 0
+  const ok = cdr.codigo ? clasificar(cdr.codigo) === 'ACEPTADO' : Number(codigo) === 0;
+  return { estado: ok ? 'ACEPTADA' : 'RECHAZADA', codigo: cdr.codigo || codigo, descripcion: cdr.descripcion || desescapar(contenido).slice(0, 300) || `Código ${codigo}`, cdrZip };
 }
