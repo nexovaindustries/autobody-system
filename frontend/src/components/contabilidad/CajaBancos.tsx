@@ -138,7 +138,7 @@ export default function LibroCajaBancos({ anio, mes }: { anio: number; mes: numb
     queryKey: ['caja-bancos', anio, mes, tipo],
     queryFn: () => q<any[]>(supabase.from('caja_bancos')
       .select('*, asiento:journal(numero, entrada), docs:caja_bancos_docs(*, compra:purchases(doc_tipo, serie, numero, fecha_emision, moneda, tipo_cambio), venta:invoices(tipo, serie, numero, fecha_emision, moneda, tipo_cambio))')
-      .eq('tipo', tipo).gte('fecha', `${anio}-${String(mes).padStart(2, '0')}-01`).lt('fecha', mes === 12 ? `${anio + 1}-01-01` : `${anio}-${String(mes + 1).padStart(2, '0')}-01`).order('fecha', { ascending: false }).order('created_at', { ascending: false })),
+      .eq('tipo', tipo).or('origen_caja.is.null,origen_caja.eq.CHICA').gte('fecha', `${anio}-${String(mes).padStart(2, '0')}-01`).lt('fecha', mes === 12 ? `${anio + 1}-01-01` : `${anio}-${String(mes + 1).padStart(2, '0')}-01`).order('fecha', { ascending: false }).order('created_at', { ascending: false })),
   });
   const { data: pend = [] } = useQuery({ queryKey: ['pendientes', 'COMPRA', ''], enabled: tipo === 'DETRACCION', queryFn: () => rpc<Pend[]>('documentos_pendientes', { p_lado: 'COMPRA', p_doc: null }) });
   const porProveedor = useMemo(() => {
@@ -174,10 +174,10 @@ export default function LibroCajaBancos({ anio, mes }: { anio: number; mes: numb
             { titulo: 'Fecha', celda: (x: any) => fecha(x.fecha) },
             { titulo: tipo === 'INGRESO' ? 'Cliente' : 'Proveedor', celda: (x: any) => <span className="text-xs">{x.tercero_nombre ?? '—'}<span className="block text-slate-500">{x.tercero_doc}</span></span> },
             { titulo: 'Documentos', celda: (x: any) => <span className="font-mono text-xs">{x.docs.map((d: any) => { const c = d.compra ?? d.venta; return c ? `${c.serie}-${c.numero}` : d.cuenta; }).join(', ')}</span> },
-            { titulo: 'Glosa', celda: (x: any) => <span className="text-xs">{x.glosa}{x.origen_compra && <> <Badge>Desde compra</Badge></>}{x.estado === 'ANULADO' && <> <Badge tono="rojo">Anulado</Badge></>}</span> },
+            { titulo: 'Glosa', celda: (x: any) => <span className="text-xs">{x.glosa}{x.origen_compra && <> <Badge>Desde compra</Badge></>}{x.origen_caja && <> <Badge>Caja chica</Badge></>}{x.estado === 'ANULADO' && <> <Badge tono="rojo">Anulado</Badge></>}</span> },
             { titulo: 'Cuenta', celda: (x: any) => <span className="font-mono text-xs">{x.cuenta}{x.operacion_numero && <span className="block text-slate-500">Op. {x.operacion_numero}</span>}</span> },
             { titulo: 'Total', celda: (x: any) => <span className="font-mono font-semibold whitespace-nowrap">{dinero(x.total, x.moneda)}</span>, className: 'text-right' },
-            ...(edita ? [{ titulo: '', celda: (x: any) => x.estado !== 'REGISTRADO' ? null : <div className="flex gap-1 justify-end">
+            ...(edita ? [{ titulo: '', celda: (x: any) => x.estado !== 'REGISTRADO' || x.origen_caja ? null : <div className="flex gap-1 justify-end">
               {!x.origen_compra && <button className="btn-secondary px-2 min-h-[34px]" title="Editar" aria-label="Editar" onClick={() => setForm({ mov: x })}><Pencil size={15} /></button>}
               <button className="btn-secondary px-2 min-h-[34px] text-red-600" title="Anular" aria-label="Anular" onClick={() => { const m = window.prompt('Motivo de la anulación'); if (m?.trim()) anular.mutate({ id: x.id, m }); }}><Ban size={15} /></button></div> }] : []),
           ]} />

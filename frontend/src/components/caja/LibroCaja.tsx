@@ -7,7 +7,8 @@ import { rpc, q, dinero, fecha, hoyLima } from '@/lib/db';
 import { exportarExcel } from '@/lib/excel';
 import { useBorrador, AvisoBorrador } from '@/lib/borrador';
 import { Modal, Tabla, Badge, Field, Empty } from '@/components/ui/kit';
-import { BuscadorTercero } from '@/components/ui/Buscador';
+import { Autocompletar, BuscadorTercero, NombreCuenta, type Cuenta } from '@/components/ui/Buscador';
+import { refrescarLibros } from '@/components/contabilidad/Asientos';
 import { useAuthStore } from '@/stores/authStore';
 import { puede } from '@autobody/shared';
 
@@ -20,10 +21,37 @@ const r2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
 const f2 = (v: any) => n(v).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const inicioMes = () => `${hoyLima().slice(0, 8)}01`;
 
-interface Fila { id: number; clase: string; fecha: string; serie: string | null; numero: string | null; persona: string | null; placa: string | null; descripcion: string; ingreso: number; egreso: number; saldo: number; transferencia: string | null; entrega_id: number | null; payment_id: string | null; usuario: string | null }
+interface Fila { id: number; clase: string; fecha: string; serie: string | null; numero: string | null; persona: string | null; placa: string | null; descripcion: string; ingreso: number; egreso: number; saldo: number; transferencia: string | null; entrega_id: number | null; payment_id: string | null; usuario: string | null; cuenta: string | null; purchase_id: string | null; voucher: string | null }
 interface Libro { saldo_inicial: number; filas: Fila[]; apertura: { fecha: string; monto: number } | null }
 
 const Personas = () => <datalist id="caja-personas">{PERSONAS.map(p => <option key={p} value={p} />)}</datalist>;
+
+interface Compra { id: string; tercero_nombre: string; serie: string; numero: string; moneda: string; tipo_cambio: number | null; saldo: number; detraccion_pendiente: number; es_nc: boolean }
+type Opcion = { compra: Compra; cuenta?: undefined } | { cuenta: Cuenta; compra?: undefined };
+/** Contrapartida contable de caja chica: una cuenta del plan o una compra registrada que se paga. */
+function Imputar({ cuenta, compraId, etiqueta, anio, conCompras = true, onCuenta, onCompra }: {
+  cuenta: string; compraId: string; etiqueta: string; anio: number; conCompras?: boolean; onCuenta: (codigo: string) => void; onCompra: (c: Compra, soles: number) => void;
+}) {
+  const soles = (c: Compra) => Math.max(0, r2(n(c.saldo) * (c.moneda === 'USD' ? n(c.tipo_cambio) : 1) - n(c.detraccion_pendiente)));
+  return (
+    <>
+      <Autocompletar<Opcion> valor={compraId ? etiqueta : cuenta} onTexto={onCuenta} clave={['imputar', anio, conCompras]} ariaLabel="Cuenta contable o compra"
+        placeholder={conCompras ? 'Cuenta o compra' : 'Cuenta'} id={o => o.compra?.id ?? o.cuenta!.codigo} vacio="Ninguna cuenta ni compra pendiente coincide"
+        buscar={async t => {
+          const [compras, cuentas] = await Promise.all([
+            conCompras ? rpc<Compra[]>('documentos_pendientes', { p_lado: 'COMPRA', p_doc: null }) : Promise.resolve([] as Compra[]),
+            rpc<Cuenta[]>('buscar_cuentas', { p_anio: anio, p_texto: t, p_clase: null })]);
+          const b = t.toUpperCase();
+          return [...compras.filter(c => !c.es_nc && n(c.saldo) > 0 && `${c.serie}-${c.numero} ${c.tercero_nombre}`.toUpperCase().includes(b)).slice(0, 8).map(compra => ({ compra })), ...cuentas.map(c => ({ cuenta: c }))];
+        }}
+        fila={o => (o.compra
+          ? <><span className="font-medium">Compra {o.compra.serie}-{o.compra.numero}</span> · {dinero(o.compra.saldo, o.compra.moneda)}<span className="block text-xs text-slate-500">{o.compra.tercero_nombre}</span></>
+          : <><span className="font-mono text-xs font-semibold">{o.cuenta.codigo}</span> {o.cuenta.nombre}</>)}
+        onElegir={o => (o.compra ? onCompra(o.compra, soles(o.compra)) : onCuenta(o.cuenta.codigo))} />
+      {compraId ? <span className="block text-[11px] text-slate-500">Paga una compra registrada</span> : <NombreCuenta codigo={cuenta} anio={anio} />}
+    </>
+  );
+}
 const Pie = ({ onClose, ocupado, listo, onOk, texto = 'Guardar' }: { onClose: () => void; ocupado: boolean; listo: boolean; onOk: () => void; texto?: string }) => (
   <div className="flex justify-end gap-2 mt-4"><button type="button" className="btn-secondary" onClick={onClose}>Cancelar</button>
     <button type="button" className="btn-primary" disabled={ocupado || !listo} onClick={onOk}>{ocupado ? 'Guardando…' : texto}</button></div>
@@ -33,24 +61,27 @@ function useGuardar<T>(fn: () => Promise<T>, ok: string | ((r: T) => string), al
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
-    onSuccess: r => { toast.success(typeof ok === 'string' ? ok : ok(r)); qc.invalidateQueries({ queryKey: ['caja'] }); alTerminar(); },
+    onSuccess: r => { toast.success(typeof ok === 'string' ? ok : ok(r)); qc.invalidateQueries({ queryKey: ['caja'] }); refrescarLibros(qc); alTerminar(); },
     onError: (e: any) => toast.error(e.message),
   });
 }
 
 function Movimiento({ caja, fila, onClose }: { caja: Caja; fila?: Fila; onClose: () => void }) {
   const [f, setF] = useState({ fecha: fila?.fecha ?? hoyLima(), sentido: fila ? (n(fila.ingreso) ? 'I' : 'E') : caja === 'CHICA' ? 'E' : 'I', serie: fila?.serie ?? '', numero: fila?.numero ?? '',
-    persona: fila?.persona ?? '', placa: fila?.placa ?? '', descripcion: fila?.descripcion ?? '', monto: fila ? String(n(fila.ingreso) || n(fila.egreso)) : '', a_rendir: fila?.clase === 'ENTREGA' });
+    persona: fila?.persona ?? '', placa: fila?.placa ?? '', descripcion: fila?.descripcion ?? '', monto: fila ? String(n(fila.ingreso) || n(fila.egreso)) : '', a_rendir: fila?.clase === 'ENTREGA',
+    cuenta: fila?.cuenta ?? '', purchase_id: fila?.purchase_id ?? '', etiqueta: fila?.purchase_id ? `Compra ${fila.serie ?? ''}-${fila.numero ?? ''}` : '' });
   const b = useBorrador(`caja-${caja}-${fila?.id ?? 'nuevo'}`, f, setF);
   const rendir = caja === 'CHICA' && f.sentido === 'E' && f.a_rendir;
+  const contable = caja === 'CHICA' && !rendir;
   const m = useGuardar(() => rpc('caja_guardar_movimiento', { p: { id: fila?.id ?? null, caja, fecha: f.fecha, serie: f.serie, numero: f.numero, persona: f.persona, placa: f.placa, descripcion: f.descripcion,
-    ingreso: f.sentido === 'I' ? f.monto : 0, egreso: f.sentido === 'E' ? f.monto : 0, a_rendir: rendir } }), fila ? 'Movimiento actualizado' : 'Movimiento registrado', () => { b.limpiar(); onClose(); });
+    ingreso: f.sentido === 'I' ? f.monto : 0, egreso: f.sentido === 'E' ? f.monto : 0, a_rendir: rendir,
+    cuenta: contable ? f.cuenta : null, purchase_id: contable ? f.purchase_id || null : null } }), fila ? 'Movimiento actualizado' : 'Movimiento registrado', () => { b.limpiar(); onClose(); });
   return (
     <Modal title={`${fila ? 'Editar' : 'Nuevo'} movimiento · ${CAJAS[caja]}`} onClose={onClose} ancho="max-w-xl">
       <AvisoBorrador b={b} /><Personas />
       <div className="grid grid-cols-2 gap-3">
         <Field label="Fecha"><input className="input" type="date" value={f.fecha} onChange={e => setF({ ...f, fecha: e.target.value })} /></Field>
-        <Field label="Tipo"><select className="select" value={f.sentido} onChange={e => setF({ ...f, sentido: e.target.value })}><option value="I">Ingreso</option><option value="E">Egreso</option></select></Field>
+        <Field label="Tipo"><select className="select" value={f.sentido} onChange={e => setF({ ...f, sentido: e.target.value, purchase_id: '', etiqueta: '' })}><option value="I">Ingreso</option><option value="E">Egreso</option></select></Field>
         <Field label="Serie"><input className="input font-mono uppercase" value={f.serie} onChange={e => setF({ ...f, serie: e.target.value.toUpperCase() })} /></Field>
         <Field label="Nº"><input className="input font-mono" value={f.numero} onChange={e => setF({ ...f, numero: e.target.value })} /></Field>
         {rendir
@@ -60,8 +91,14 @@ function Movimiento({ caja, fila, onClose }: { caja: Caja; fila?: Fila; onClose:
         <Field label="Descripción" className="col-span-2"><input className="input" value={f.descripcion} onChange={e => setF({ ...f, descripcion: e.target.value })} /></Field>
         <Field label={`Importe (${monedaDe(caja) === 'USD' ? 'US$' : 'S/'})`}><input className="input text-right font-mono" type="number" step="0.01" min="0" value={f.monto} onChange={e => setF({ ...f, monto: e.target.value })} /></Field>
         {caja === 'CHICA' && f.sentido === 'E' && <label className="flex items-center gap-2 text-sm self-end min-h-[44px]"><input type="checkbox" className="w-5 h-5" checked={f.a_rendir} onChange={e => setF({ ...f, a_rendir: e.target.checked })} /> Entrega a rendir</label>}
+        {contable && <Field label={f.sentido === 'E' ? 'Cuenta contable o compra que paga' : 'Cuenta contable (de dónde viene)'} className="col-span-2">
+          <Imputar cuenta={f.cuenta} compraId={f.purchase_id} etiqueta={f.etiqueta} anio={Number(f.fecha.slice(0, 4)) || Number(hoyLima().slice(0, 4))} conCompras={f.sentido === 'E'}
+            onCuenta={c => setF(p => ({ ...p, cuenta: c, purchase_id: '', etiqueta: '' }))}
+            onCompra={(c, s) => setF(p => ({ ...p, cuenta: '', purchase_id: c.id, etiqueta: `Compra ${c.serie}-${c.numero}`, serie: c.serie, numero: c.numero, persona: c.tercero_nombre, descripcion: p.descripcion || `Pago ${c.serie}-${c.numero}`, monto: String(s) }))} />
+        </Field>}
       </div>
-      <Pie onClose={onClose} ocupado={m.isPending} listo={!!f.fecha && !!f.descripcion.trim() && n(f.monto) > 0 && (!rendir || !!f.persona.trim())} onOk={() => m.mutate()} />
+      {contable && f.sentido === 'E' && <p className="text-xs text-slate-500 mt-3">Si es una factura con IGV, regístrela primero en Compras y elíjala aquí.</p>}
+      <Pie onClose={onClose} ocupado={m.isPending} listo={!!f.fecha && !!f.descripcion.trim() && n(f.monto) > 0 && (!rendir || !!f.persona.trim()) && (!contable || !!f.cuenta || !!f.purchase_id)} onOk={() => m.mutate()} />
     </Modal>
   );
 }
@@ -104,7 +141,7 @@ function SaldoInicial({ caja, apertura, onClose }: { caja: Caja; apertura: Libro
         <Field label="A la fecha"><input className="input" type="date" value={f.fecha} onChange={e => setF({ ...f, fecha: e.target.value })} /></Field>
         <Field label="Monto"><input className="input text-right font-mono" type="number" step="0.01" value={f.monto} onChange={e => setF({ ...f, monto: e.target.value })} /></Field>
       </div>
-      <p className="text-xs text-slate-500 mt-3">Es lo que había en la caja al empezar a usar el sistema. Los meses siguientes arrastran solos su saldo.</p>
+      <p className="text-xs text-slate-500 mt-3">Es lo que había en la caja al empezar a usar el sistema. Los meses siguientes arrastran solos su saldo.{caja === 'CHICA' && ' No genera asiento: el saldo contable de apertura se registra en Asientos diarios.'}</p>
       <Pie onClose={onClose} ocupado={m.isPending} listo={!!f.fecha && f.monto !== ''} onOk={() => m.mutate()} />
     </Modal>
   );
@@ -156,8 +193,8 @@ function Arqueo({ caja, edita, onClose }: { caja: Caja; edita: boolean; onClose:
   );
 }
 
-type Gasto = { fecha: string; serie: string; numero: string; proveedor: string; placa: string; descripcion: string; importe: string };
-const gastoVacio = (): Gasto => ({ fecha: hoyLima(), serie: '', numero: '', proveedor: '', placa: '', descripcion: '', importe: '' });
+type Gasto = { fecha: string; serie: string; numero: string; proveedor: string; placa: string; descripcion: string; importe: string; cuenta: string; purchase_id: string; etiqueta: string };
+const gastoVacio = (): Gasto => ({ fecha: hoyLima(), serie: '', numero: '', proveedor: '', placa: '', descripcion: '', importe: '', cuenta: '', purchase_id: '', etiqueta: '' });
 
 function Rendir({ entrega, onClose }: { entrega: any; onClose: () => void }) {
   const [f, setF] = useState({ fecha: hoyLima(), gastos: [gastoVacio()], devolucion: '', reembolsar: false });
@@ -182,6 +219,9 @@ function Rendir({ entrega, onClose }: { entrega: any; onClose: () => void }) {
           <input className="input col-span-7 sm:col-span-2 text-xs" placeholder="Descripción" value={g.descripcion} onChange={e => set(i, { descripcion: e.target.value })} />
           <input className="input col-span-10 sm:col-span-2 text-right font-mono" type="number" step="0.01" placeholder="Importe" value={g.importe} onChange={e => set(i, { importe: e.target.value })} />
           <button type="button" className="col-span-2 sm:col-span-1 text-red-500 flex items-center justify-center" aria-label="Quitar gasto" onClick={() => setF(p => ({ ...p, gastos: p.gastos.filter((_, j) => j !== i) }))}><Trash2 size={15} /></button>
+          <div className="col-span-12 sm:col-span-6 sm:col-start-3"><Imputar cuenta={g.cuenta ?? ''} compraId={g.purchase_id ?? ''} etiqueta={g.etiqueta ?? ''} anio={Number(f.fecha.slice(0, 4)) || Number(hoyLima().slice(0, 4))}
+            onCuenta={c => set(i, { cuenta: c, purchase_id: '', etiqueta: '' })}
+            onCompra={(c, s) => set(i, { cuenta: '', purchase_id: c.id, etiqueta: `Compra ${c.serie}-${c.numero}`, serie: c.serie, numero: c.numero, proveedor: c.tercero_nombre, descripcion: g.descripcion || `Pago ${c.serie}-${c.numero}`, importe: String(s) })} /></div>
         </div>
       ))}
       <button type="button" className="btn-secondary text-xs gap-1" onClick={() => setF(p => ({ ...p, gastos: [...p.gastos, gastoVacio()] }))}><Plus size={14} /> Agregar gasto</button>
@@ -191,7 +231,7 @@ function Rendir({ entrega, onClose }: { entrega: any; onClose: () => void }) {
         <p className="text-sm min-h-[44px] flex items-center">{queda > 0 ? <>Quedan por rendir&nbsp;<b>{dinero(queda)}</b></> : queda < 0 ? <span className="text-red-600">Gastó {dinero(-queda)} más de lo entregado</span> : 'Queda rendida por completo'}</p>
       </div>
       {queda < 0 && <label className="flex items-center gap-2 text-sm min-h-[44px]"><input type="checkbox" className="w-5 h-5" checked={f.reembolsar} onChange={e => setF({ ...f, reembolsar: e.target.checked })} /> Reembolsarle {dinero(-queda)} de caja chica</label>}
-      <Pie onClose={onClose} ocupado={m.isPending} listo={(validos.length > 0 || n(f.devolucion) > 0) && (queda >= 0 || f.reembolsar)} onOk={() => m.mutate()} texto="Guardar rendición" />
+      <Pie onClose={onClose} ocupado={m.isPending} listo={(validos.length > 0 || n(f.devolucion) > 0) && (queda >= 0 || f.reembolsar) && validos.every(g => g.cuenta || g.purchase_id)} onOk={() => m.mutate()} texto="Guardar rendición" />
     </Modal>
   );
 }
@@ -203,7 +243,7 @@ function Entregas({ edita }: { edita: boolean }) {
   const qc = useQueryClient();
   const anular = useMutation({
     mutationFn: (v: { id: number; motivo: string }) => rpc('caja_anular_rendicion', { p_entrega_id: v.id, p_motivo: v.motivo }),
-    onSuccess: () => { toast.success('Rendición anulada'); qc.invalidateQueries({ queryKey: ['caja'] }); }, onError: (e: any) => toast.error(e.message),
+    onSuccess: () => { toast.success('Rendición anulada'); qc.invalidateQueries({ queryKey: ['caja'] }); refrescarLibros(qc); }, onError: (e: any) => toast.error(e.message),
   });
   const porPersona = Object.entries(data.reduce<Record<string, number>>((a, e) => { a[e.persona] = r2((a[e.persona] ?? 0) + n(e.pendiente)); return a; }, {})).filter(x => x[1]);
   return (
@@ -246,7 +286,7 @@ export default function LibroCaja({ caja }: { caja: Caja }) {
   const { data, isLoading, error } = useQuery({ queryKey: ['caja', 'libro', caja, desde, hasta], enabled: !!desde && !!hasta, queryFn: () => rpc<Libro>('caja_libro', { p_caja: caja, p_desde: desde, p_hasta: hasta }) });
   const anular = useMutation({
     mutationFn: (v: { id: number; motivo: string }) => rpc('caja_anular_movimiento', { p_id: v.id, p_motivo: v.motivo }),
-    onSuccess: () => { toast.success('Movimiento anulado'); qc.invalidateQueries({ queryKey: ['caja'] }); }, onError: (e: any) => toast.error(e.message),
+    onSuccess: () => { toast.success('Movimiento anulado'); qc.invalidateQueries({ queryKey: ['caja'] }); refrescarLibros(qc); }, onError: (e: any) => toast.error(e.message),
   });
   const filas = data?.filas ?? [], ini = n(data?.saldo_inicial);
   const ing = r2(filas.reduce((a, x) => a + n(x.ingreso), 0)), egr = r2(filas.reduce((a, x) => a + n(x.egreso), 0));
@@ -283,7 +323,7 @@ export default function LibroCaja({ caja }: { caja: Caja }) {
                 <tr key={x.id} className="table-row">
                   <td className="px-3 py-2 whitespace-nowrap">{fecha(x.fecha)}</td><td className="px-3 font-mono text-xs">{x.serie}</td><td className="px-3 font-mono text-xs">{x.numero}</td>
                   <td className="px-3 text-xs">{x.persona}</td><td className="px-3 font-mono text-xs whitespace-nowrap">{x.placa}</td>
-                  <td className="px-3 text-xs">{x.descripcion}{x.clase === 'ENTREGA' && <> <Badge tono="ambar">A rendir</Badge></>}{x.payment_id && <> <Badge>Cobro</Badge></>}</td>
+                  <td className="px-3 text-xs">{x.descripcion}{x.clase === 'ENTREGA' && <> <Badge tono="ambar">A rendir</Badge></>}{x.payment_id && <> <Badge>Cobro</Badge></>}{x.voucher && <span className="block text-[11px] text-slate-500 font-mono">{x.voucher}{x.cuenta && ` · ${x.cuenta}`}</span>}</td>
                   <td className="px-3 text-right font-mono">{n(x.ingreso) ? f2(x.ingreso) : ''}</td><td className="px-3 text-right font-mono">{n(x.egreso) ? f2(x.egreso) : ''}</td>
                   <td className={`px-3 text-right font-mono font-semibold ${n(x.saldo) < 0 ? 'text-red-600' : ''}`}>{f2(x.saldo)}</td>
                   <td className="px-2 whitespace-nowrap text-right">{edita && !x.payment_id && <>
@@ -298,7 +338,7 @@ export default function LibroCaja({ caja }: { caja: Caja }) {
           </table>
         </div>
       )}
-      <p className="text-xs text-slate-500 mt-2">Caja de manejo interno: no genera asientos contables.</p>
+      <p className="text-xs text-slate-500 mt-2">{caja === 'CHICA' ? 'Cada movimiento y cada rendición genera su asiento contable.' : 'Caja de manejo interno: no genera asientos contables.'}</p>
       {ventana === 'mov' && <Movimiento caja={caja} onClose={() => setVentana(null)} />}
       {editar && <Movimiento caja={caja} fila={editar} onClose={() => setEditar(null)} />}
       {ventana === 'transf' && <Transferir caja={caja} onClose={() => setVentana(null)} />}

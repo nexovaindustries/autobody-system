@@ -1,6 +1,7 @@
 -- =====================================================================
--- Autobody ERP · F15: cajas internas
---  * Tres cajas: cobranzas soles, cobranzas dólares y caja chica. Son de manejo interno: NO generan asientos.
+-- Autobody ERP · F15: cajas
+--  * Tres cajas: cobranzas soles, cobranzas dólares y caja chica. Las de cobranzas son de manejo interno: NO generan asientos.
+--  * Caja chica SÍ entra a contabilidad: cada movimiento y cada rendición genera su asiento (_caja_chica_asiento, en F16).
 --  * Saldo inicial, movimientos, transferencias entre cajas, arqueos y entregas a rendir por persona.
 --  * Los cobros dejan de generar asiento: el efectivo entra a la caja de cobranzas de su moneda; lo que va a la
 --    contabilidad se registra en el Libro caja y bancos (F16).
@@ -17,6 +18,9 @@ create table if not exists public.caja_movimientos (
   transferencia uuid,
   entrega_id bigint references public.caja_movimientos(id),
   payment_id text references public.payments(id),
+  cuenta text,                                             -- caja chica: contrapartida contable
+  purchase_id text references public.purchases(id),        -- caja chica: compra registrada que se paga
+  caja_bancos_id text,                                     -- caja chica: su registro contable (F16)
   estado text not null default 'REGISTRADO' check (estado in ('REGISTRADO', 'ANULADO')),
   motivo_anulacion text,
   created_by text, created_at timestamptz not null default now(),
@@ -31,6 +35,7 @@ create table if not exists public.caja_rendicion_gastos (
   fecha date not null, serie text, numero text, proveedor text, placa text,
   descripcion text not null,
   importe numeric(14,2) not null check (importe > 0),
+  cuenta text, purchase_id text references public.purchases(id), caja_bancos_id text,
   estado text not null default 'REGISTRADO' check (estado in ('REGISTRADO', 'ANULADO')),
   created_by text, created_at timestamptz not null default now()
 );
@@ -82,9 +87,10 @@ begin
   select coalesce(sum(ingreso - egreso), 0) into v_ini from public.caja_movimientos
   where caja = p_caja and estado = 'REGISTRADO' and (fecha < p_desde or (clase = 'SALDO_INICIAL' and fecha <= p_hasta));
   select coalesce(jsonb_agg(to_jsonb(x) order by x.fecha, x.id), '[]'::jsonb) into v_filas from (
-    select m.id, m.clase, m.fecha, m.serie, m.numero, m.persona, m.placa, m.descripcion, m.ingreso, m.egreso, m.transferencia, m.entrega_id, m.payment_id, u.name as usuario,
+    select m.id, m.clase, m.fecha, m.serie, m.numero, m.persona, m.placa, m.descripcion, m.ingreso, m.egreso, m.transferencia, m.entrega_id, m.payment_id, u.name as usuario, m.cuenta, m.purchase_id, j.libro || '-' || lpad(j.numero::text, 4, '0') as voucher,
            v_ini + sum(m.ingreso - m.egreso) over (order by m.fecha, m.id) as saldo
     from public.caja_movimientos m left join public.users u on u.id = m.created_by
+    left join public.caja_bancos b on b.id = m.caja_bancos_id left join public.journal j on j.id = b.journal_id
     where m.caja = p_caja and m.estado = 'REGISTRADO' and m.clase <> 'SALDO_INICIAL' and m.fecha between p_desde and p_hasta) x;
   return jsonb_build_object('saldo_inicial', v_ini, 'filas', v_filas,
     'apertura', (select jsonb_build_object('fecha', fecha, 'monto', ingreso - egreso) from public.caja_movimientos where caja = p_caja and clase = 'SALDO_INICIAL' and estado = 'REGISTRADO'));
@@ -96,6 +102,7 @@ declare
   v_id bigint := nullif(p->>'id', '')::bigint; v_caja text := p->>'caja'; a public.caja_movimientos%rowtype;
   v_ing numeric(14,2) := coalesce(nullif(p->>'ingreso', '')::numeric, 0); v_egr numeric(14,2) := coalesce(nullif(p->>'egreso', '')::numeric, 0);
   v_clase text := case when coalesce((p->>'a_rendir')::boolean, false) then 'ENTREGA' else 'MOVIMIENTO' end;
+  v_cuenta text := nullif(trim(p->>'cuenta'), ''); v_compra text := nullif(p->>'purchase_id', '');
 begin
   if v_id is not null then
     select * into a from public.caja_movimientos where id = v_id for update;
@@ -112,18 +119,27 @@ begin
     if v_caja <> 'CHICA' or v_egr = 0 then raise exception 'Las entregas a rendir son egresos de caja chica'; end if;
     if coalesce(trim(p->>'persona'), '') = '' then raise exception 'Indique a quién se le entrega el dinero'; end if;
   end if;
+  if v_caja <> 'CHICA' or v_clase = 'ENTREGA' then v_cuenta := null; v_compra := null;
+  elsif v_compra is not null then
+    if v_egr = 0 then raise exception 'El pago de una compra es un egreso'; end if;
+    v_cuenta := null;
+  elsif v_cuenta is null then raise exception 'Elija la cuenta contable o la compra que se paga';
+  end if;
   if v_id is not null then
     if (exists (select 1 from public.caja_movimientos where entrega_id = v_id and estado = 'REGISTRADO')
         or exists (select 1 from public.caja_rendicion_gastos where entrega_id = v_id and estado = 'REGISTRADO'))
        and (v_clase <> 'ENTREGA' or v_egr <> a.egreso) then raise exception 'La entrega ya tiene rendición: no se cambia su importe'; end if;
-    update public.caja_movimientos set clase = v_clase, fecha = (p->>'fecha')::date, serie = nullif(upper(trim(p->>'serie')), ''), numero = nullif(trim(p->>'numero'), ''),
+    if a.caja_bancos_id is not null then perform public._anular_caja_bancos(a.caja_bancos_id, 'Corrección del movimiento de caja chica', true); end if;
+    update public.caja_movimientos set clase = v_clase, cuenta = v_cuenta, purchase_id = v_compra, caja_bancos_id = null, fecha = (p->>'fecha')::date, serie = nullif(upper(trim(p->>'serie')), ''), numero = nullif(trim(p->>'numero'), ''),
       persona = nullif(trim(p->>'persona'), ''), placa = nullif(upper(trim(p->>'placa')), ''), descripcion = trim(p->>'descripcion'), ingreso = v_ing, egreso = v_egr
     where id = v_id;
+    if v_caja = 'CHICA' then perform public._caja_chica_asiento(v_id); end if;
     return v_id;
   end if;
-  insert into public.caja_movimientos (caja, clase, fecha, serie, numero, persona, placa, descripcion, ingreso, egreso, created_by)
+  insert into public.caja_movimientos (caja, clase, fecha, serie, numero, persona, placa, descripcion, ingreso, egreso, cuenta, purchase_id, created_by)
   values (v_caja, v_clase, (p->>'fecha')::date, nullif(upper(trim(p->>'serie')), ''), nullif(trim(p->>'numero'), ''), nullif(trim(p->>'persona'), ''),
-    nullif(upper(trim(p->>'placa')), ''), trim(p->>'descripcion'), v_ing, v_egr, (select auth.uid())::text) returning id into v_id;
+    nullif(upper(trim(p->>'placa')), ''), trim(p->>'descripcion'), v_ing, v_egr, v_cuenta, v_compra, (select auth.uid())::text) returning id into v_id;
+  if v_caja = 'CHICA' then perform public._caja_chica_asiento(v_id); end if;
   return v_id;
 end $$;
 
@@ -163,6 +179,7 @@ begin
   insert into public.caja_movimientos (caja, clase, fecha, persona, descripcion, ingreso, egreso, transferencia, created_by) values
     (o, 'TRANSFERENCIA', (p->>'fecha')::date, nullif(trim(p->>'persona'), ''), v_sal, 0, v_monto, v_t, (select auth.uid())::text),
     (d, 'TRANSFERENCIA', (p->>'fecha')::date, nullif(trim(p->>'persona'), ''), v_ent, v_dest, 0, v_t, (select auth.uid())::text);
+  perform public._caja_chica_asiento(m.id) from public.caja_movimientos m where m.transferencia = v_t and m.caja = 'CHICA';
   return v_t;
 end $$;
 
@@ -179,6 +196,7 @@ begin
   if a.transferencia is not null then
     -- Las dos puntas van juntas; quien envió puede deshacer el envío
     if exists (select 1 from public.caja_movimientos where transferencia = a.transferencia and egreso > 0 and not public._puede_caja(caja, true)) then raise exception 'Sin permiso sobre la caja de origen'; end if;
+    perform public._anular_caja_bancos(m.caja_bancos_id, p_motivo) from public.caja_movimientos m where m.transferencia = a.transferencia and m.caja_bancos_id is not null;
     update public.caja_movimientos set estado = 'ANULADO', motivo_anulacion = p_motivo where transferencia = a.transferencia;
     return;
   end if;
@@ -188,6 +206,8 @@ begin
       raise exception 'La entrega ya tiene rendición: anule primero la rendición';
     end if;
   end if;
+  if a.entrega_id is not null then raise exception 'Es parte de una rendición: anule la rendición'; end if;
+  if a.caja_bancos_id is not null then perform public._anular_caja_bancos(a.caja_bancos_id, p_motivo); end if;
   update public.caja_movimientos set estado = 'ANULADO', motivo_anulacion = p_motivo where id = p_id;
 end $$;
 
@@ -207,12 +227,13 @@ begin
     where not p_solo_pendientes or x.pendiente <> 0);
 end $$;
 
--- p: { entrega_id, fecha, gastos: [{fecha, serie, numero, proveedor, placa, descripcion, importe}], devolucion, reembolsar }
+-- p: { entrega_id, fecha, gastos: [{fecha, serie, numero, proveedor, placa, descripcion, importe, cuenta | purchase_id}], devolucion, reembolsar }
 create or replace function public.caja_rendir(p jsonb) returns numeric
 language plpgsql volatile security definer set search_path = public as $$
 declare
   e public.caja_movimientos%rowtype; v_dev numeric(14,2) := coalesce(nullif(p->>'devolucion', '')::numeric, 0);
   v_gastos numeric(14,2); v_antes numeric(14,2); v_queda numeric(14,2); v_fecha date := (p->>'fecha')::date;
+  v_mov bigint; v_cb text;
 begin
   if not public._puede_caja('CHICA', true) then raise exception 'Sin permiso para rendir'; end if;
   select * into e from public.caja_movimientos where id = (p->>'entrega_id')::bigint and clase = 'ENTREGA' and estado = 'REGISTRADO' for update;
@@ -221,21 +242,28 @@ begin
   if v_dev < 0 then raise exception 'La devolución no puede ser negativa'; end if;
   select e.egreso + coalesce((select sum(egreso - ingreso) from public.caja_movimientos where entrega_id = e.id and estado = 'REGISTRADO'), 0)
        - coalesce((select sum(importe) from public.caja_rendicion_gastos where entrega_id = e.id and estado = 'REGISTRADO'), 0) into v_antes;
-  insert into public.caja_rendicion_gastos (entrega_id, fecha, serie, numero, proveedor, placa, descripcion, importe, created_by)
+  if exists (select 1 from jsonb_array_elements(coalesce(p->'gastos', '[]'::jsonb)) x where nullif(trim(x->>'cuenta'), '') is null and nullif(x->>'purchase_id', '') is null) then
+    raise exception 'Cada gasto necesita su cuenta contable o la compra que paga';
+  end if;
+  if jsonb_array_length(coalesce(p->'gastos', '[]'::jsonb)) > 0 then v_cb := public._caja_chica_rendicion(v_fecha, e.persona, e.descripcion, p->'gastos'); end if;
+  insert into public.caja_rendicion_gastos (entrega_id, fecha, serie, numero, proveedor, placa, descripcion, importe, cuenta, purchase_id, caja_bancos_id, created_by)
   select e.id, coalesce(nullif(x->>'fecha', '')::date, v_fecha), nullif(upper(trim(x->>'serie')), ''), nullif(trim(x->>'numero'), ''), nullif(trim(x->>'proveedor'), ''),
-         nullif(upper(trim(x->>'placa')), ''), coalesce(nullif(trim(x->>'descripcion'), ''), 'Gasto'), (x->>'importe')::numeric, (select auth.uid())::text
+         nullif(upper(trim(x->>'placa')), ''), coalesce(nullif(trim(x->>'descripcion'), ''), 'Gasto'), (x->>'importe')::numeric,
+         case when nullif(x->>'purchase_id', '') is null then trim(x->>'cuenta') end, nullif(x->>'purchase_id', ''), v_cb, (select auth.uid())::text
   from jsonb_array_elements(coalesce(p->'gastos', '[]'::jsonb)) x;
   select coalesce(sum((x->>'importe')::numeric), 0) into v_gastos from jsonb_array_elements(coalesce(p->'gastos', '[]'::jsonb)) x;
   if v_gastos + v_dev = 0 then raise exception 'Agregue los gastos o la devolución'; end if;
   if v_dev > 0 then
     insert into public.caja_movimientos (caja, clase, fecha, persona, descripcion, ingreso, entrega_id, created_by)
-    values ('CHICA', 'DEVOLUCION', v_fecha, e.persona, 'Devolución de entrega a rendir', v_dev, e.id, (select auth.uid())::text);
+    values ('CHICA', 'DEVOLUCION', v_fecha, e.persona, 'Devolución de entrega a rendir', v_dev, e.id, (select auth.uid())::text) returning id into v_mov;
+    perform public._caja_chica_asiento(v_mov);
   end if;
   v_queda := v_antes - v_gastos - v_dev;
   if v_queda < 0 then
     if not coalesce((p->>'reembolsar')::boolean, false) then raise exception 'Lo rendido supera lo entregado en %. Marque el reembolso para devolverle la diferencia', -v_queda; end if;
     insert into public.caja_movimientos (caja, clase, fecha, persona, descripcion, egreso, entrega_id, created_by)
-    values ('CHICA', 'REEMBOLSO', v_fecha, e.persona, 'Reembolso por gastos rendidos', -v_queda, e.id, (select auth.uid())::text);
+    values ('CHICA', 'REEMBOLSO', v_fecha, e.persona, 'Reembolso por gastos rendidos', -v_queda, e.id, (select auth.uid())::text) returning id into v_mov;
+    perform public._caja_chica_asiento(v_mov);
     v_queda := 0;
   end if;
   return v_queda;
@@ -246,6 +274,9 @@ language plpgsql volatile security definer set search_path = public as $$
 begin
   if not public._puede_caja('CHICA', true) then raise exception 'Sin permiso'; end if;
   if coalesce(trim(p_motivo), '') = '' then raise exception 'Indique el motivo'; end if;
+  perform public._anular_caja_bancos(x.id, p_motivo) from (
+    select caja_bancos_id id from public.caja_rendicion_gastos where entrega_id = p_entrega_id and estado = 'REGISTRADO' and caja_bancos_id is not null
+    union select caja_bancos_id from public.caja_movimientos where entrega_id = p_entrega_id and estado = 'REGISTRADO' and caja_bancos_id is not null) x;
   update public.caja_rendicion_gastos set estado = 'ANULADO' where entrega_id = p_entrega_id and estado = 'REGISTRADO';
   update public.caja_movimientos set estado = 'ANULADO', motivo_anulacion = p_motivo where entrega_id = p_entrega_id and estado = 'REGISTRADO';
 end $$;

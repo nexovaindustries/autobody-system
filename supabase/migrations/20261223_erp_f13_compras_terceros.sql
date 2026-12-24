@@ -265,6 +265,11 @@ begin
   return v_id;
 end $$;
 
+-- El cuadre se revisa al confirmar, ya con los permisos del usuario: quien no puede leer asientos (Recepción al
+-- transferir a caja chica) veía cero líneas y el control rechazaba un asiento correcto
+alter function public.validar_cuadre() security definer;
+alter function public.validar_cuadre() set search_path = public;
+
 -- Reversión sin control de rol (la usan las funciones que ya lo validaron y la confirmación de SUNAT)
 create or replace function public._revertir_asiento(p_id bigint, p_motivo text, p_mismo_periodo boolean default false) returns bigint
 language plpgsql volatile security definer set search_path = public as $$
@@ -313,7 +318,7 @@ begin
   if not public.tiene_rol('CONTABILIDAD') then raise exception 'Sin permiso para anular asientos'; end if;
   select case when exists (select 1 from public.purchases x where x.journal_id = p_id and x.estado = 'REGISTRADA') then 'la compra (módulo Compras)'
               when exists (select 1 from public.invoices x where x.journal_id = p_id and x.estado = 'REGISTRADO') then 'el comprobante (módulo Comprobantes)'
-              when exists (select 1 from public.caja_bancos x where x.journal_id = p_id and x.estado = 'REGISTRADO') then 'el movimiento (Libro caja y bancos)' end into v_que;
+              when exists (select 1 from public.caja_bancos x where x.journal_id = p_id and x.estado = 'REGISTRADO') then 'el movimiento (Libro caja y bancos o Caja chica)' end into v_que;
   if v_que is not null then raise exception 'Este asiento se anula desde %', v_que; end if;
   return public._revertir_asiento(p_id, p_motivo);
 end $$;
@@ -586,7 +591,7 @@ begin
     perform public._anular_caja_bancos(m.id, p_motivo, false);
   end loop;
   if exists (select 1 from public.caja_bancos_docs d join public.caja_bancos b on b.id = d.movimiento_id where d.purchase_id = p_id and b.estado = 'REGISTRADO') then
-    raise exception 'La compra tiene pagos en el Libro caja y bancos: anúlelos primero';
+    raise exception 'La compra tiene pagos en Libro caja y bancos o Caja chica: anúlelos primero';
   end if;
   if a.journal_id is not null then perform public._revertir_asiento(a.journal_id, p_motivo); end if;
   perform public._compra_almacen(p_id, true);

@@ -17,6 +17,7 @@ create table if not exists public.caja_bancos (
   medio text, operacion_numero text,
   total numeric(14,2) not null check (total > 0),
   origen_compra text references public.purchases(id),
+  origen_caja text check (origen_caja in ('CHICA', 'RENDICION')),   -- nació en Caja chica: se corrige allá
   journal_id bigint references public.journal(id),
   estado text not null default 'REGISTRADO' check (estado in ('REGISTRADO', 'ANULADO')),
   motivo_anulacion text,
@@ -34,6 +35,10 @@ create table if not exists public.caja_bancos_docs (
   monto_doc numeric(14,2),                                  -- en la moneda del documento
   check (purchase_id is null or invoice_id is null)
 );
+alter table public.caja_movimientos add constraint caja_movimientos_caja_bancos_fkey foreign key (caja_bancos_id) references public.caja_bancos(id);
+alter table public.caja_rendicion_gastos add constraint caja_rendicion_caja_bancos_fkey foreign key (caja_bancos_id) references public.caja_bancos(id);
+-- Cuentas de caja chica y de lo entregado por rendir (se cambian aquí si Contabilidad usa otras)
+update public.settings set value = '{"caja_chica": "10.2.1.001", "por_rendir": "16.8.1.002"}'::jsonb || value where key = 'cuentas_contables';
 create index if not exists caja_bancos_docs_mov on public.caja_bancos_docs (movimiento_id);
 create index if not exists caja_bancos_docs_compra on public.caja_bancos_docs (purchase_id);
 create index if not exists caja_bancos_docs_venta on public.caja_bancos_docs (invoice_id);
@@ -93,10 +98,16 @@ declare
   v_cfg jsonb := coalesce((select value from public.settings where key = 'cuentas_contables'), '{}'::jsonb);
   x jsonb; d record; v_monto numeric(14,2); v_md numeric(14,2); v_lado text; v_normal text; v_total numeric(14,2) := 0; v_lineas jsonb := '[]'::jsonb;
   v_docs jsonb := '[]'::jsonb; v_cta text; v_journal bigint; v_rate numeric;
+  v_caja text := nullif(p->>'origen_caja', ''); v_chica text := coalesce(v_cfg->>'caja_chica', '10.2.1.001');
 begin
+  -- Así el saldo contable de caja chica y el de su libro no se separan
+  if v_caja is null and v_chica <> coalesce(v_cfg->>'caja_efectivo', '10.1.1.001')
+     and (v_cuenta = v_chica or exists (select 1 from jsonb_array_elements(coalesce(p->'docs', '[]'::jsonb)) y where y->>'cuenta' = v_chica)) then
+    raise exception 'Los movimientos de caja chica se registran en Caja → Caja chica';
+  end if;
   if v_tipo is null or v_tipo not in ('INGRESO', 'EGRESO', 'DETRACCION') then raise exception 'Tipo de movimiento no válido'; end if;
   if v_fecha is null then raise exception 'Falta la fecha'; end if;
-  if v_cuenta is null or v_cuenta !~ '^10' then raise exception 'Elija la cuenta de caja o banco (10)'; end if;
+  if v_cuenta is null or (v_cuenta !~ '^10' and v_caja is distinct from 'RENDICION') then raise exception 'Elija la cuenta de caja o banco (10)'; end if;
   if v_tipo = 'DETRACCION' and v_moneda <> 'PEN' then raise exception 'La detracción se paga en soles'; end if;
   if v_moneda = 'USD' and coalesce(v_tc, 0) <= 0 then raise exception 'Falta el tipo de cambio'; end if;
   if jsonb_array_length(coalesce(p->'docs', '[]'::jsonb)) = 0 then raise exception 'Agregue al menos un documento o una cuenta'; end if;
@@ -136,7 +147,7 @@ begin
       v_cta := nullif(x->>'cuenta', '');
       if v_cta is null then raise exception 'Hay una línea sin cuenta'; end if;
       if x->>'lado' in ('D', 'H') then v_lado := x->>'lado'; end if;
-      v_lineas := v_lineas || jsonb_build_object('cuenta', v_cta, 'lado', v_lado, 'importe', v_monto, 'tercero_doc', p->>'tercero_doc', 'tercero_nombre', p->>'tercero_nombre', 'glosa', x->>'descripcion');
+      v_lineas := v_lineas || jsonb_build_object('cuenta', v_cta, 'lado', v_lado, 'importe', v_monto, 'tercero_doc', p->>'tercero_doc', 'tercero_nombre', coalesce(nullif(x->>'tercero_nombre', ''), p->>'tercero_nombre'), 'glosa', x->>'descripcion');
     end if;
     v_total := v_total + case when v_lado = v_normal then v_monto else -v_monto end;
     v_docs := v_docs || jsonb_build_object('purchase_id', x->>'purchase_id', 'invoice_id', x->>'invoice_id', 'cuenta', v_cta, 'descripcion', x->>'descripcion', 'monto', v_monto, 'monto_doc', v_md);
@@ -148,13 +159,13 @@ begin
 
   v_lineas := v_lineas || jsonb_build_object('cuenta', v_cuenta, 'lado', case when v_tipo = 'INGRESO' then 'D' else 'H' end, 'importe', v_total,
     'tercero_doc', p->>'tercero_doc', 'tercero_nombre', p->>'tercero_nombre');
-  v_journal := public._crear_asiento(jsonb_build_object('libro', 'CB', 'fecha', v_fecha, 'numero', p->>'voucher', 'moneda', v_moneda, 'tipo_cambio', v_tc,
+  v_journal := public._crear_asiento(jsonb_build_object('libro', case when v_caja = 'RENDICION' then 'DI' else 'CB' end, 'fecha', v_fecha, 'numero', p->>'voucher', 'moneda', v_moneda, 'tipo_cambio', v_tc,
     'glosa', coalesce(nullif(trim(p->>'glosa'), ''), initcap(v_tipo) || ' ' || coalesce(p->>'tercero_nombre', '')), 'operacion', lower(v_tipo) || '_caja_bancos',
     'origen', jsonb_build_object('tipo', 'caja_bancos', 'id', v_id), 'lineas', v_lineas));
-  insert into public.caja_bancos (id, tipo, fecha, cuenta, moneda, tipo_cambio, tercero_doc, tercero_nombre, glosa, medio, operacion_numero, total, origen_compra, journal_id, created_by)
+  insert into public.caja_bancos (id, tipo, fecha, cuenta, moneda, tipo_cambio, tercero_doc, tercero_nombre, glosa, medio, operacion_numero, total, origen_compra, origen_caja, journal_id, created_by)
   values (v_id, v_tipo, v_fecha, v_cuenta, v_moneda, v_tc, nullif(trim(p->>'tercero_doc'), ''), nullif(trim(p->>'tercero_nombre'), ''),
     coalesce(nullif(trim(p->>'glosa'), ''), initcap(v_tipo) || ' ' || coalesce(p->>'tercero_nombre', '')), nullif(p->>'medio', ''), nullif(trim(p->>'operacion_numero'), ''),
-    v_total, nullif(p->>'origen_compra', ''), v_journal, (select auth.uid())::text);
+    v_total, nullif(p->>'origen_compra', ''), v_caja, v_journal, (select auth.uid())::text);
   insert into public.caja_bancos_docs (movimiento_id, purchase_id, invoice_id, cuenta, descripcion, monto, monto_doc)
   select v_id, nullif(y->>'purchase_id', ''), nullif(y->>'invoice_id', ''), y->>'cuenta', nullif(y->>'descripcion', ''), (y->>'monto')::numeric, (y->>'monto_doc')::numeric
   from jsonb_array_elements(v_docs) y;
@@ -171,6 +182,39 @@ begin
   update public.caja_bancos set estado = 'ANULADO', motivo_anulacion = p_motivo where id = p_id;
 end $$;
 
+-- Asiento de un movimiento de caja chica, según lo que sea
+create or replace function public._caja_chica_asiento(p_id bigint) returns void
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  m public.caja_movimientos%rowtype; v_cb text;
+  v_cfg jsonb := coalesce((select value from public.settings where key = 'cuentas_contables'), '{}'::jsonb);
+  v_chica text := coalesce(v_cfg->>'caja_chica', '10.2.1.001'); v_contra text;
+begin
+  select * into m from public.caja_movimientos where id = p_id;
+  v_contra := case m.clase when 'TRANSFERENCIA' then coalesce(v_cfg->>'caja_efectivo', '10.1.1.001')
+                           when 'MOVIMIENTO' then m.cuenta
+                           else coalesce(v_cfg->>'por_rendir', '16.8.1.002') end;
+  if m.clase = 'TRANSFERENCIA' and v_contra = v_chica then return; end if;
+  if v_contra = v_chica then raise exception 'La cuenta contable no puede ser la misma caja chica'; end if;
+  v_cb := public._registrar_caja_bancos(jsonb_build_object('origen_caja', 'CHICA', 'tipo', case when m.ingreso > 0 then 'INGRESO' else 'EGRESO' end, 'fecha', m.fecha,
+    'cuenta', v_chica, 'tercero_nombre', m.persona, 'medio', 'EFECTIVO', 'glosa', 'Caja chica: ' || m.descripcion || coalesce(' · ' || m.persona, '') || coalesce(' · ' || m.placa, ''),
+    'docs', jsonb_build_array(jsonb_build_object('purchase_id', m.purchase_id, 'cuenta', v_contra, 'monto', m.ingreso + m.egreso,
+      'descripcion', m.descripcion || coalesce(' ' || nullif(concat_ws('-', m.serie, m.numero), ''), '')))));
+  update public.caja_movimientos set caja_bancos_id = v_cb where id = p_id;
+end $$;
+
+-- Asiento de los gastos rendidos: cargan a su cuenta (o a la compra que pagan) y descargan lo entregado por rendir
+create or replace function public._caja_chica_rendicion(p_fecha date, p_persona text, p_concepto text, p_gastos jsonb) returns text
+language sql volatile security definer set search_path = public as $$
+  select public._registrar_caja_bancos(jsonb_build_object('origen_caja', 'RENDICION', 'tipo', 'EGRESO', 'fecha', p_fecha,
+    'cuenta', coalesce((select value->>'por_rendir' from public.settings where key = 'cuentas_contables'), '16.8.1.002'),
+    'tercero_nombre', p_persona, 'glosa', 'Rendición de ' || p_persona || ': ' || p_concepto,
+    'docs', (select jsonb_agg(jsonb_build_object('purchase_id', nullif(x->>'purchase_id', ''), 'cuenta', trim(x->>'cuenta'), 'monto', x->>'importe', 'tercero_nombre', trim(x->>'proveedor'),
+      'descripcion', coalesce(nullif(trim(x->>'descripcion'), ''), 'Gasto') || coalesce(' ' || nullif(concat_ws('-', nullif(trim(x->>'serie'), ''), nullif(trim(x->>'numero'), '')), ''), '')
+        || coalesce(' · ' || nullif(upper(trim(x->>'placa')), ''), ''))) from jsonb_array_elements(p_gastos) x)));
+$$;
+revoke execute on function public._caja_chica_asiento(bigint), public._caja_chica_rendicion(date, text, text, jsonb) from public, anon, authenticated;
+
 -- Con p.id corrige un movimiento: anula el anterior y registra el nuevo
 create or replace function public.registrar_caja_bancos(p jsonb) returns text
 language plpgsql volatile security definer set search_path = public as $$
@@ -178,10 +222,11 @@ declare v_viejo text := nullif(p->>'id', '');
 begin
   if not public.tiene_rol('CONTABILIDAD') then raise exception 'Sin permiso para el Libro caja y bancos'; end if;
   if v_viejo is not null then
+    if exists (select 1 from public.caja_bancos where id = v_viejo and origen_caja is not null) then raise exception 'Este movimiento nació en Caja chica: corríjalo allá'; end if;
     if exists (select 1 from public.caja_bancos where id = v_viejo and origen_compra is not null) then raise exception 'Este pago nació con una compra: corríjalo desde Compras'; end if;
     perform public._anular_caja_bancos(v_viejo, 'Corrección del movimiento', true);
   end if;
-  return public._registrar_caja_bancos(p - 'origen_compra');
+  return public._registrar_caja_bancos(p - 'origen_compra' - 'origen_caja');
 end $$;
 
 create or replace function public.anular_caja_bancos(p_id text, p_motivo text) returns void
@@ -190,6 +235,7 @@ declare v_compra text;
 begin
   if not public.tiene_rol('CONTABILIDAD') then raise exception 'Sin permiso'; end if;
   if coalesce(trim(p_motivo), '') = '' then raise exception 'Indique el motivo'; end if;
+  if exists (select 1 from public.caja_bancos where id = p_id and origen_caja is not null) then raise exception 'Este movimiento nació en Caja chica: anúlelo allá'; end if;
   select origen_compra into v_compra from public.caja_bancos where id = p_id;
   perform public._anular_caja_bancos(p_id, p_motivo);
   if v_compra is not null then update public.purchases set afecta_caja = false, cuenta_caja = null where id = v_compra; end if;

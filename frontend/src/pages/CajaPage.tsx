@@ -129,7 +129,7 @@ export default function CajaPage() {
   const chica = puede(rol, ['CONTABILIDAD', 'GERENCIA']);
   return (
     <Page>
-      <PageHeader title="Caja y cobranzas" subtitle="Cobros y cajas de manejo interno" />
+      <PageHeader title="Caja y cobranzas" subtitle="Cobros, cajas de cobranzas y caja chica" />
       <Tabs value={tab} onChange={setTab} opciones={[{ id: 'cobros', label: 'Cobros' },
         ...(Object.keys(CAJAS) as Caja[]).filter(c => c !== 'CHICA' || chica).map(c => ({ id: c, label: CAJAS[c] }))]} />
       {tab === 'cobros' ? <Cobros /> : <LibroCaja key={tab} caja={tab} />}
