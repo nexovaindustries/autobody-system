@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
-import { Play, Check, X as XIcon } from 'lucide-react';
+import { Play, Check, Pencil, X as XIcon } from 'lucide-react';
 import { ORDER_STATUS_LABELS, OrderStatus, puede } from '@autobody/shared';
 import { api } from '@/lib/api';
 import { supabase } from '@/lib/supabase';
@@ -12,6 +12,10 @@ import { enviar, useCola, Pendiente } from '@/lib/offline/cola';
 import { enLinea } from '@/lib/offline/red';
 import { leerPaquete } from '@/lib/offline/paquete';
 import { useBorrador, AvisoBorrador } from '@/lib/borrador';
+import { ResumenDanios } from '@/components/vehicle/DaniosIngreso';
+import { TIPOS_VEHICULO } from '@/components/vehicle/vehicleZonesConfig';
+import { leerDanios } from '@/lib/danios';
+import { useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 
 const ESTADOS_COMERCIALES: OrderStatus[] = [
@@ -191,7 +195,8 @@ function Ingreso({ order }: { order: any }) {
         {ck.severidad && <p><span className="label block">Severidad</span>{ck.severidad}</p>}
         {ck.tipo_servicio && <p className="col-span-3"><span className="label block">Servicio</span>{ck.tipo_servicio}</p>}
       </div>
-      {ck.observaciones && <p><span className="label block">Observaciones / daños visibles</span>{ck.observaciones}</p>}
+      <ResumenDanios danios={leerDanios(ck.danios)} />
+      {ck.observaciones && <p><span className="label block">Observaciones</span>{ck.observaciones}</p>}
       {items.length ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {Object.entries(GRUPOS_INV).map(([g, titulo]) => {
@@ -228,13 +233,87 @@ function Ingreso({ order }: { order: any }) {
   );
 }
 
+/** Corregir los datos de la orden. Trabajos y precios se corrigen en su proforma. */
+function CorregirOrden({ order, onClose }: { order: any; onClose: () => void }) {
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const { data: siniestroActual, isError, isLoading } = useQuery({
+    queryKey: ['orden-siniestro', order.id], staleTime: 0,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('quotations').select('numeroSiniestro').eq('id', order.cotizacionId).single();
+      if (error) throw error;
+      return data.numeroSiniestro ?? '';
+    },
+  });
+  const [siniestro, setSiniestro] = useState<string | null>(null);
+  const [c, setC] = useState({ nombre: order.cliente?.nombre ?? '', dni_ruc: order.cliente?.dni_ruc ?? '', telefono: (order.cliente?.telefono ?? '').replace(/^-$/, ''), email: order.cliente?.email ?? '' });
+  const [v, setV] = useState({ placa: order.vehiculo?.placa ?? '', tipo: order.vehiculo?.tipo ?? 'LIVIANO', marca: order.vehiculo?.marca ?? '', modelo: order.vehiculo?.modelo ?? '',
+    anio: String(order.vehiculo?.anio ?? ''), color: order.vehiculo?.color ?? '', kilometraje: String(order.vehiculo?.kilometraje ?? '') });
+  const [entrega, setEntrega] = useState((order.fechaEstimadaEntrega ?? '').slice(0, 10));
+  const [notas, setNotas] = useState(order.notas ?? '');
+  const [motivo, setMotivo] = useState('');
+  const b = useBorrador(`orden-corregir-${order.id}-${order.editado_at ?? ''}`, { c, v, entrega, notas, siniestro, motivo }, x => {
+    setC(x.c); setV(x.v); setEntrega(x.entrega); setNotas(x.notas); setSiniestro(x.siniestro); setMotivo(x.motivo);
+  });
+  const m = useMutation({
+    mutationFn: async () => {
+      if (!enLinea()) throw new Error('Para corregir una orden necesitas internet');
+      return rpc<any>('editar_orden', { p_id: order.id, p_motivo: motivo || null,
+        p: { cliente: c, vehiculo: v, fecha_entrega: entrega, notas, numeroSiniestro: siniestro ?? siniestroActual, editado_at: order.editado_at ?? null } });
+    },
+    onSuccess: r => {
+      b.limpiar(); toast.success('Orden corregida');
+      r.avisos?.forEach((a: string) => toast(a, { icon: '⚠️', duration: 9000 }));
+      for (const k of ['orders', 'quotations', 'ingresos', 'ingreso-orden', 'orden-siniestro']) qc.invalidateQueries({ queryKey: [k] });
+      onClose();
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+  const campo = (label: string, valor: string, set: (t: string) => void, extra: any = {}) => (
+    <label className="block"><span className="label">{label}</span><input className="input" value={valor} onChange={e => set(e.target.value)} {...extra} /></label>
+  );
+  const num = (t: string) => t.replace(/\D/g, '');
+  return (
+    <>
+      <AvisoBorrador b={b} />
+      <button type="button" className="btn-secondary gap-2 w-full sm:w-auto mb-4" onClick={() => { onClose(); navigate(`/app/cotizaciones?editar=${order.cotizacionId}`); }}>
+        <Pencil size={15} /> Corregir trabajos y precios (proforma)</button>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="col-span-2">{campo('Cliente / propietario *', c.nombre, t => setC(p => ({ ...p, nombre: t })))}</div>
+        {campo('DNI / RUC', c.dni_ruc, t => setC(p => ({ ...p, dni_ruc: num(t) })), { inputMode: 'numeric', maxLength: 11 })}
+        {campo('Celular', c.telefono, t => setC(p => ({ ...p, telefono: t })), { inputMode: 'tel' })}
+        <div className="col-span-2">{campo('Correo', c.email, t => setC(p => ({ ...p, email: t })), { type: 'email' })}</div>
+        <div className="col-span-2">{campo('N° siniestro', siniestro ?? siniestroActual ?? '', setSiniestro, { disabled: isLoading || isError })}</div>
+        {campo('Placa *', v.placa, t => setV(p => ({ ...p, placa: t.toUpperCase() })))}
+        <label className="block"><span className="label">Tipo</span><select className="select" value={v.tipo} onChange={e => setV(p => ({ ...p, tipo: e.target.value }))}>{TIPOS_VEHICULO.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}</select></label>
+        {campo('Marca', v.marca, t => setV(p => ({ ...p, marca: t })))}
+        {campo('Modelo', v.modelo, t => setV(p => ({ ...p, modelo: t })))}
+        {campo('Año', v.anio, t => setV(p => ({ ...p, anio: num(t) })), { inputMode: 'numeric' })}
+        {campo('Color', v.color, t => setV(p => ({ ...p, color: t })))}
+        {campo('Kilometraje', v.kilometraje, t => setV(p => ({ ...p, kilometraje: num(t) })), { inputMode: 'numeric' })}
+        {campo('Entrega aprox.', entrega, setEntrega, { type: 'date' })}
+        <label className="block col-span-2 sm:col-span-4"><span className="label">Notas</span><textarea className="input resize-none" rows={2} value={notas} onChange={e => setNotas(e.target.value)} /></label>
+        <div className="col-span-2 sm:col-span-4">{campo('Motivo de la corrección (opcional)', motivo, setMotivo)}</div>
+      </div>
+      <p className="text-xs text-slate-500 mt-2">El cliente y el vehículo se corrigen también en el ingreso y la proforma de esta orden. Queda guardado cómo estaba antes y quién lo cambió.</p>
+      <div className="flex justify-end gap-2 mt-4">
+        <button className="btn-secondary" onClick={onClose}>Cerrar</button>
+        <button className="btn-primary" disabled={m.isPending || isLoading || isError} onClick={() => m.mutate()}>Guardar corrección</button>
+      </div>
+    </>
+  );
+}
+
 export default function OrderModal({ order, onClose }: { order: any; onClose: () => void }) {
-  const [tab, setTab] = useState<'produccion' | 'ingreso' | 'estado'>('produccion');
+  const [tab, setTab] = useState<'produccion' | 'ingreso' | 'estado' | 'datos'>('produccion');
+  const comercial = puede(useAuthStore(s => s.user?.role), ['RECEPCIONISTA', 'VENTAS']);
   return (
     <Modal title={`O.T. ${order.numero_ot ?? '—'} · ${order.vehiculo?.placa} · ${order.cliente?.nombre}`} onClose={onClose}>
-      <Tabs value={tab} onChange={setTab} opciones={[{ id: 'produccion', label: 'Producción' }, { id: 'ingreso', label: 'Ingreso e inventario' }, { id: 'estado', label: 'Estado y portal' }]} />
+      <Tabs value={tab} onChange={setTab} opciones={[{ id: 'produccion', label: 'Producción' }, { id: 'ingreso', label: 'Ingreso e inventario' }, { id: 'estado', label: 'Estado y portal' },
+        ...(comercial ? [{ id: 'datos' as const, label: 'Corregir' }] : [])]} />
       {tab === 'produccion' && <Produccion order={order} />}
       {tab === 'ingreso' && <Ingreso order={order} />}
+      {tab === 'datos' && <CorregirOrden order={order} onClose={onClose} />}
       {tab === 'estado' && <EstadoComercial order={order} onClose={onClose} />}
     </Modal>
   );

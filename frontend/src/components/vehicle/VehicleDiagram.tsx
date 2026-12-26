@@ -16,6 +16,8 @@ interface VehicleDiagramProps {
   onZoneClick: (zoneId: string) => void;
   activeZone?: string | null;
   selectedSubcomponents?: SelectedSubcomponent[];
+  /** Recepción: color de cada zona según lo marcado (preexistente, siniestro, sin daño) */
+  colores?: Record<string, string>;
 }
 
 const VIEW_LABELS: Record<View, string> = {
@@ -32,11 +34,17 @@ export const ZONAS_LATERAL = (l: 'izq' | 'der') => [
   'techo', 'capo', 'maletero', 'bumper-del', 'bumper-tra', 'estructura-lateral',
 ];
 
+/** Clases completas (Tailwind no genera nombres armados por partes). */
+export const COLOR_DANIO: Record<string, string> = {
+  PREEXISTENTE: 'fill-amber-400/50 stroke-amber-600', SINIESTRO: 'fill-red-500/40 stroke-red-600', SIN_DANIO: 'fill-green-500/30 stroke-green-600',
+};
+
 export default function VehicleDiagram({
   selectedZones,
   onZoneClick,
   activeZone,
   selectedSubcomponents = [],
+  colores,
 }: VehicleDiagramProps) {
   const [view, setView] = useState<View>('top');
 
@@ -56,6 +64,7 @@ export default function VehicleDiagram({
     if (isActive) {
       return 'fill-brand-500/40 stroke-brand-400 cursor-pointer opacity-100 transition-all duration-300';
     }
+    if (colores?.[zoneId]) return clsx(COLOR_DANIO[colores[zoneId]], 'cursor-pointer transition-all duration-300');
     if (isSelected) {
       return 'fill-brand-600/20 stroke-brand-500/80 cursor-pointer opacity-95 transition-all duration-300';
     }
@@ -80,7 +89,7 @@ export default function VehicleDiagram({
   return (
     <div className="flex flex-col gap-4">
       {/* View Selector with interactive count badges */}
-      <div className="flex gap-2 bg-surface-900 border border-surface-800 rounded-xl p-1.5 shadow-inner">
+      <div className="flex flex-wrap gap-2 bg-surface-900 border border-surface-800 rounded-xl p-1.5 shadow-inner">
         {(Object.keys(VIEW_LABELS) as View[]).map(v => {
           const count = getSelectedCountForView(v);
           const isCurrent = view === v;
@@ -142,7 +151,7 @@ export default function VehicleDiagram({
       </div>
 
       {/* Legend with gorgeous custom icons */}
-      <div className="flex gap-6 text-[11px] font-medium text-slate-500 justify-center bg-surface-900/40 border border-surface-800/40 py-2.5 rounded-xl">
+      {!colores && <div className="flex gap-6 text-[11px] font-medium text-slate-500 justify-center bg-surface-900/40 border border-surface-800/40 py-2.5 rounded-xl">
         <span className="flex items-center gap-2">
           <span className="w-3.5 h-3.5 rounded-md bg-surface-900 border border-surface-700 shadow-inner" />
           Sin daños
@@ -155,7 +164,7 @@ export default function VehicleDiagram({
           <span className="w-3.5 h-3.5 rounded-md bg-brand-500/30 border border-brand-400 shadow-glow" />
           Zona activa
         </span>
-      </div>
+      </div>}
     </div>
   );
 }

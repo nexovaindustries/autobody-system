@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, Printer, CheckCircle, Clock, Search, History, CopyPlus } from 'lucide-react';
+import { Plus, Printer, CheckCircle, Clock, Search, History, CopyPlus, Pencil } from 'lucide-react';
 import { api } from '@/lib/api';
 import { supabase } from '@/lib/supabase';
 import { mensajeError } from '@/lib/db';
 import QuotationForm, { PlantillaMantenimiento } from '@/components/quotation/QuotationForm';
+import { imprimirCuandoCargue } from '@/components/ui/LogoImpreso';
 import PrintQuotation from '@/components/quotation/PrintQuotation';
 import HistorialAnterior from '@/components/historial/HistorialAnterior';
 import { simboloMoneda } from '@/lib/moneda';
@@ -23,8 +24,11 @@ export default function QuotationsPage() {
   const comercial = puede(rol, ROLES_COMERCIALES);
   // ?checkin=<id> abre el formulario precargado desde un ingreso (Recepción)
   const checkinParam = new URLSearchParams(window.location.hash.split('?')[1] || '').get('checkin');
+  // ?editar=<id> abre una proforma ya creada para corregirla (desde su orden)
+  const editarParam = new URLSearchParams(window.location.hash.split('?')[1] || '').get('editar');
   const [showForm, setShowForm] = useState(!!checkinParam);
   const [plantilla, setPlantilla] = useState<PlantillaMantenimiento | null>(null);
+  const [editar, setEditar] = useState<any>(null);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [printQuotation, setPrintQuotation] = useState<any>(null);
@@ -53,17 +57,6 @@ export default function QuotationsPage() {
 
   const quotations = data?.data?.items ?? [];
   const totalPages = data?.data?.totalPages ?? 1;
-
-  // Espera a que carguen las fotos del anexo (máx. 10 s) antes de abrir la impresión
-  const imprimirCuandoCargue = () => {
-    const inicio = Date.now();
-    const revisar = () => {
-      const imgs = Array.from(document.querySelectorAll<HTMLImageElement>('#print-root img'));
-      if (imgs.every(i => i.complete) || Date.now() - inicio > 10000) window.print();
-      else setTimeout(revisar, 200);
-    };
-    setTimeout(revisar, 300);
-  };
 
   const handlePrint = async (quotationId: string) => {
     try {
@@ -102,7 +95,14 @@ export default function QuotationsPage() {
     setPrintQuotation({ ...p.vista, fotos, createdBy: { name: useAuthStore.getState().user?.name } });
     imprimirCuandoCargue();
   };
-  const cerrarForm = () => { setShowForm(false); setPlantilla(null); };
+  const cerrarForm = () => { setShowForm(false); setPlantilla(null); setEditar(null); };
+  const corregir = async (id: string) => {
+    const { data: res } = await api.get(`/quotations/${id}`).catch(() => ({ data: null as any }));
+    if (!res?.success || !res.data.cliente || !res.data.vehiculo) return toast.error('No se pudo abrir la proforma. Revisa la conexión y vuelve a intentar');
+    if (res.data.formato !== 3) return toast.error('Esta proforma es del formato antiguo y no se puede corregir aquí');
+    setEditar(res.data); setShowForm(true);
+  };
+  useEffect(() => { if (editarParam) void corregir(editarParam); }, [editarParam]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (showForm) {
     return (
@@ -112,11 +112,11 @@ export default function QuotationsPage() {
             ← <span className="hidden sm:inline">Volver</span>
           </button>
           <div>
-            <h1 className="text-xl font-bold text-slate-800">{plantilla ? 'Mantenimiento a otra placa' : 'Nueva Proforma'}</h1>
-            <p className="text-slate-500 text-sm">{plantilla ? 'Cambia los precios y agrega adicionales' : 'Selecciona zonas y configura los precios'}</p>
+            <h1 className="text-xl font-bold text-slate-800">{editar ? `Corregir proforma ${editar.numero}` : plantilla ? 'Mantenimiento a otra placa' : 'Nueva Proforma'}</h1>
+            <p className="text-slate-500 text-sm">{editar ? 'Cambia lo que haga falta: conserva su número' : plantilla ? 'Cambia los precios y agrega adicionales' : 'Selecciona zonas y configura los precios'}</p>
           </div>
         </div>
-        <QuotationForm checkinInicial={plantilla ? null : checkinParam} plantilla={plantilla} onSuccess={(newQ: any) => {
+        <QuotationForm key={editar?.id ?? 'nueva'} editar={editar} checkinInicial={plantilla || editar ? null : checkinParam} plantilla={plantilla} onSuccess={(newQ: any) => {
           cerrarForm();
           refetch(); 
           if (newQ?.pendiente) {
@@ -224,6 +224,7 @@ export default function QuotationsPage() {
                     <CopyPlus size={16} /> Jalar
                   </button>
                 )}
+                {comercial && <button onClick={() => corregir(q.id)} className="btn-secondary px-3 gap-1.5 text-sm"><Pencil size={16} /> Corregir</button>}
                 <button onClick={() => handlePrint(q.id)} className="btn-secondary px-3 gap-1.5 text-sm">
                   <Printer size={16} /> Imprimir
                 </button>
@@ -320,6 +321,10 @@ export default function QuotationsPage() {
                         >
                           <CopyPlus size={15} />
                         </button>
+                      )}
+                      {comercial && (
+                        <button onClick={() => corregir(q.id)} className="btn-ghost p-2 rounded-lg text-brand-600 hover:text-brand-700 hover:bg-surface-800"
+                          title="Corregir proforma" aria-label={`Corregir proforma ${q.numero}`}><Pencil size={15} /></button>
                       )}
                       <button
                         onClick={() => handlePrint(q.id)}

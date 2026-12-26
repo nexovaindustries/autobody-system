@@ -12,11 +12,15 @@ import { ZONE_BY_ID, ZONES_BY_VIEW, TIPOS_VEHICULO, TipoVehiculo, zonasDeLista }
 import { buscarPorPlaca } from '@/lib/maestros';
 import { leerContactos, guardarContactos, Contacto } from '@/lib/contacto';
 import ContactosEditor from '@/components/ui/ContactosEditor';
+import { useAuthStore } from '@/stores/authStore';
+import SelectorCliente from '@/components/ui/SelectorCliente';
+import { ResumenDanios } from '@/components/vehicle/DaniosIngreso';
+import { leerDanios, paraProforma } from '@/lib/danios';
 import { Baremo, DEFAULT_BAREMO, horasPara, redondear2, NivelDanio, categoriaDe, CATS_MECANICA, panosPara, OPCIONES_PANOS } from '@/lib/baremo';
 import { comprimirImagen, formatoKB } from '@/lib/imagenes';
 import { simboloMoneda } from '@/lib/moneda';
 import {
-  leerSetting, leerOPaquete, TIPOS_CLIENTE, SEVERIDADES, Tarifario, TARIFARIO_DEFECTO, Severidades, SEVERIDADES_DEFECTO, Tiempos, TIEMPOS_DEFECTO,
+  rpc, leerSetting, leerOPaquete, SEVERIDADES, Tarifario, TARIFARIO_DEFECTO, Severidades, SEVERIDADES_DEFECTO, Tiempos, TIEMPOS_DEFECTO,
 } from '@/lib/db';
 import { useBorrador, AvisoBorrador } from '@/lib/borrador';
 import { enviar, useCola } from '@/lib/offline/cola';
@@ -28,6 +32,7 @@ type TipoCliente = 'SEGURO' | 'RENTING' | 'MINERIA' | 'PARTICULAR';
 
 interface Linea {
   key: string;
+  adicional?: boolean;            // trabajo agregado a un mantenimiento jalado (se conserva al corregir)
   ref?: string;                   // línea jalada de otra proforma: solo se le cambia el precio (y el kilometraje si lo lleva escrito)
   km?: string; kmTexto?: string;  // kilometraje del detalle: número y tal como está escrito
   seccion: Seccion;
@@ -94,9 +99,39 @@ export const totalLinea = (l: Linea) => {
 const cantidadLinea = (l: Linea) =>
   l.seccion === 'REPUESTO' ? `${n(l.cantidad) || 1} ${l.medida ?? 'Pza.'}` : l.seccion === 'PINTURA' ? `${n(l.panos)} paño(s)` : n(l.horasHombre) > 0 ? `${n(l.horasHombre)} h` : '';
 
-export default function QuotationForm({ onSuccess, checkinInicial, plantilla }: {
+/** Líneas y piezas de una proforma guardada, para volver a editarla. */
+function desdeGuardada(q: any): { lineas: Linea[]; piezas: Pieza[] } {
+  const num = (v: any) => (v == null ? '' : Number(v));
+  const lineas = [...(q.items ?? [])].sort((a: any, b: any) => (a.orden ?? 0) - (b.orden ?? 0)).map((i: any): Linea => ({
+    key: i.id, seccion: i.seccion ?? 'PLANCHADO', descripcion: i.descripcion ?? '', adicional: !!i.adicional || undefined,
+    origen: i.zonaId && i.subcomponenteId ? `${i.zonaId}|${i.subcomponenteId}` : undefined,
+    zonaId: i.zonaId ?? undefined, zonaLabel: i.zonaLabel ?? undefined, subcomponenteId: i.subcomponenteId ?? undefined, subcomponenteLabel: i.subcomponenteLabel ?? undefined,
+    tipoIntervencion: i.tipoIntervencion ?? undefined, nivelDanio: i.nivelDanio ?? undefined,
+    cantidad: num(i.cantidad), medida: i.medida ?? undefined, costo_unitario: num(i.costo_unitario), costo_alternativo: num(i.costo_alternativo), usa_alternativo: !!i.usa_alternativo,
+    horasHombre: num(i.horasHombre), panos: num(i.panos), costoManoObra: num(i.costoManoObra),
+  }));
+  const piezas: Pieza[] = [];
+  for (const l of lineas) {
+    if (!l.origen || !l.tipoIntervencion || !ZONE_BY_ID[l.zonaId!]?.subcomponents.some(s => s.id === l.subcomponenteId)) continue;
+    let p = piezas.find(x => `${x.zonaId}|${x.subcomponenteId}` === l.origen);
+    if (!p) piezas.push(p = { zonaId: l.zonaId!, subcomponenteId: l.subcomponenteId!, tipos: [], nivel: l.nivelDanio ?? 'MODERADO' });
+    if (!p.tipos.includes(l.tipoIntervencion)) p.tipos.push(l.tipoIntervencion);
+    if (l.seccion === 'PINTURA') p.panos = n(l.panos);
+  }
+  return { lineas, piezas };
+}
+/** Días que salen de las horas y paños de unas líneas (6 HH = 1 día, planchado + pintura + mecánica). */
+const diasSugeridos = (ls: Linea[]) => {
+  const hh = (s: Seccion) => ls.filter(l => l.seccion === s).reduce((a, l) => a + (s === 'PINTURA' ? n(l.panos) * HORAS_POR_PANO : n(l.horasHombre)), 0);
+  return Math.max(1, (['PLANCHADO', 'PINTURA', 'MECANICA'] as Seccion[]).reduce((a, s) => a + Math.ceil(hh(s) / HH_POR_DIA), 0));
+};
+
+export default function QuotationForm({ onSuccess, checkinInicial, plantilla, editar: ed }: {
   onSuccess?: (data: unknown) => void; checkinInicial?: string | null; plantilla?: PlantillaMantenimiento | null;
+  /** Proforma ya creada que se va a corregir (la que devuelve GET /quotations/:id) */
+  editar?: any;
 }) {
+  const [guardada] = useState(() => ed ? desdeGuardada(ed) : null);
   const queryClient = useQueryClient();
 
   // ─── Configuración ───
@@ -122,7 +157,7 @@ export default function QuotationForm({ onSuccess, checkinInicial, plantilla }: 
   const { data: ingresosBase = [] } = useQuery({
     queryKey: ['ingresos-sin-proforma'],
     queryFn: () => leerOPaquete<any[]>(supabase.from('vehicle_checkins')
-      .select('id, numero_ot, fecha, tipo_cliente, aseguradora, empresa_flota, severidad, contacto, kilometraje, cliente:customers(nombre, dni_ruc, telefono, email), vehiculo:vehicles(placa, marca, modelo, anio, color, tipo)')
+      .select('id, numero_ot, fecha, tipo_cliente, aseguradora, empresa_flota, severidad, contacto, kilometraje, danios, cliente:customers(nombre, dni_ruc, telefono, email), vehiculo:vehicles(placa, marca, modelo, anio, color, tipo)')
       .is('cotizacion_id', null).neq('indicador', 'ANULADO').order('fecha', { ascending: false }).limit(60), p => p.ingresos),
   });
   // Ingresos registrados sin internet en este equipo: se pueden usar antes de que tengan O.T.
@@ -136,32 +171,35 @@ export default function QuotationForm({ onSuccess, checkinInicial, plantilla }: 
 
   // ─── Cabecera ───
   const [checkinId, setCheckinId] = useState<string>('');
-  const [numeroOt, setNumeroOt] = useState<number | null>(null);
-  const [cliente, setCliente] = useState({ nombre: '', dni_ruc: '', telefono: '', email: '' });
-  const [vehiculo, setVehiculo] = useState({ placa: '', marca: '', modelo: '', anio: '', color: '', kilometraje: '' });
-  const [tipoVehiculo, setTipoVehiculo] = useState<TipoVehiculo>('LIVIANO');
-  const [tipoCliente, setTipoCliente] = useState<TipoCliente>('PARTICULAR');
-  const [aseguradora, setAseguradora] = useState('Particular');
-  const [empresaFlota, setEmpresaFlota] = useState('');
-  const [contactos, setContactos] = useState<Contacto[]>([]);
-  const [siniestro, setSiniestro] = useState('');
-  const [severidad, setSeveridad] = useState<'LEVE' | 'MEDIO' | 'FUERTE'>('LEVE');
-  const [moneda, setMoneda] = useState<'PEN' | 'USD'>(plantilla?.moneda ?? 'PEN');
-  const [tipoCambio, setTipoCambio] = useState('');
-  const [tarifaPano, setTarifaPano] = useState<number | string>(TARIFARIO_DEFECTO.PARTICULAR.pano);
-  const [tipoPintura, setTipoPintura] = useState<TipoPintura>('SOLIDO');
+  const [numeroOt, setNumeroOt] = useState<number | null>(ed?.numero_ot ?? null);
+  const [cliente, setCliente] = useState({ nombre: ed?.cliente?.nombre ?? '', dni_ruc: ed?.cliente?.dni_ruc ?? '', telefono: ed?.cliente?.telefono?.replace(/^-$/, '') ?? '', email: ed?.cliente?.email ?? '' });
+  const [vehiculo, setVehiculo] = useState({ placa: ed?.vehiculo?.placa ?? '', marca: ed?.vehiculo?.marca ?? '', modelo: ed?.vehiculo?.modelo ?? '', anio: String(ed?.vehiculo?.anio ?? ''),
+    color: ed?.vehiculo?.color ?? '', kilometraje: String(ed?.vehiculo?.kilometraje ?? '') });
+  const [tipoVehiculo, setTipoVehiculo] = useState<TipoVehiculo>(ed?.vehiculo?.tipo || 'LIVIANO');
+  const [tipoCliente, setTipoCliente] = useState<TipoCliente>(ed?.tipo_cliente || 'PARTICULAR');
+  const [aseguradora, setAseguradora] = useState<string>(ed?.aseguradora ?? 'Particular');
+  const [empresaFlota, setEmpresaFlota] = useState<string>(ed?.empresa_flota ?? '');
+  const [contactos, setContactos] = useState<Contacto[]>(() => leerContactos(ed?.contacto));
+  const [siniestro, setSiniestro] = useState<string>(ed?.numeroSiniestro ?? '');
+  const [severidad, setSeveridad] = useState<'LEVE' | 'MEDIO' | 'FUERTE'>(ed?.severidad || 'LEVE');
+  const [moneda, setMoneda] = useState<'PEN' | 'USD'>(ed?.moneda ?? plantilla?.moneda ?? 'PEN');
+  const [tipoCambio, setTipoCambio] = useState(ed?.tipoCambio ? String(Number(ed.tipoCambio)) : '');
+  const [tarifaPano, setTarifaPano] = useState<number | string>(ed ? n(ed.tarifa_pano) : TARIFARIO_DEFECTO.PARTICULAR.pano);
+  const [tipoPintura, setTipoPintura] = useState<TipoPintura>(ed?.tipo_pintura ?? 'SOLIDO');
   // Tarifa por paño que va en cada línea: la base por el recargo del tipo de pintura
   const panoCon = (base: number | string, tp: TipoPintura = tipoPintura) => redondear2(n(base) * RECARGO_PINTURA[tp]);
   const tarifaPanoEf = panoCon(tarifaPano);
-  const [tarifaHora, setTarifaHora] = useState<number | string>(TARIFARIO_DEFECTO.PARTICULAR.hora);
-  const [origenRep, setOrigenRep] = useState<'NINGUNO' | 'LIMA' | 'IMPORTACION'>('NINGUNO');
-  const [diasRep, setDiasRep] = useState<number | string>(0);
-  const [diasMec, setDiasMec] = useState<number | string>(TIEMPOS_DEFECTO.MECANICO);
-  const [diasTrabajo, setDiasTrabajo] = useState<number | string>('');
-  const [notas, setNotas] = useState('');
-  const [validez, setValidez] = useState(15);
-  const [descCorp, setDescCorp] = useState(false);
-  const [mantenimiento, setMantenimiento] = useState(!!plantilla);
+  const [tarifaHora, setTarifaHora] = useState<number | string>(ed ? n(ed.tarifa_hora) : TARIFARIO_DEFECTO.PARTICULAR.hora);
+  const [origenRep, setOrigenRep] = useState<'NINGUNO' | 'LIMA' | 'IMPORTACION'>(ed?.origen_repuestos ?? 'NINGUNO');
+  const [diasRep, setDiasRep] = useState<number | string>(ed?.dias_repuestos ?? 0);
+  const [diasMec, setDiasMec] = useState<number | string>(ed?.dias_mecanico || TIEMPOS_DEFECTO.MECANICO);
+  // Si los días eran los sugeridos, se siguen recalculando con las líneas
+  const [diasTrabajo, setDiasTrabajo] = useState<number | string>(guardada && ed.dias_trabajo != null && n(ed.dias_trabajo) !== diasSugeridos(guardada.lineas) ? ed.dias_trabajo : '');
+  const [notas, setNotas] = useState<string>(ed?.notas ?? '');
+  const [motivo, setMotivo] = useState('');
+  const [validez, setValidez] = useState<number>(ed?.validezDias ?? 15);
+  const [descCorp, setDescCorp] = useState(n(ed?.descuento_pct) > 0);
+  const [mantenimiento, setMantenimiento] = useState(!!plantilla || ed?.tipo_servicio === 'MANTENIMIENTO');
 
   // ─── Piezas del diagrama → líneas ───
   const [activeZone, setActiveZone] = useState<string | null>(null);
@@ -173,17 +211,18 @@ export default function QuotationForm({ onSuccess, checkinInicial, plantilla }: 
     document.body.style.overflow = 'hidden';
     return () => { window.removeEventListener('keydown', esc); document.body.style.overflow = ''; };
   }, [ampliado]);
-  const [piezas, setPiezas] = useState<Pieza[]>([]);
+  const [piezas, setPiezas] = useState<Pieza[]>(guardada?.piezas ?? []);
   const lineasPlantilla = useMemo<Linea[]>(() => (plantilla?.lineas ?? []).map(l => {
     const x: Linea = { ...l, key: l.ref };
     return n(x[campoPrecio(x)]) ? x : { ...x, [campoPrecio(x)]: '' };
   }), [plantilla]);
   const sumaPlantilla = redondear2(lineasPlantilla.reduce((a, l) => a + totalLinea(l), 0));
-  const [lineas, setLineas] = useState<Linea[]>(lineasPlantilla);
+  const [lineas, setLineas] = useState<Linea[]>(guardada?.lineas ?? lineasPlantilla);
 
   // Autoguardado: recupera la proforma a medio hacer (las fotos no, por su tamaño)
-  const recuperada = useRef(false);
-  const borrador = useBorrador(`proforma-${plantilla ? `jalada-${plantilla.origen_proforma_id ?? plantilla.origen_anterior}` : checkinInicial ?? 'nueva'}`,
+  // Al corregir, las tarifas son las de la proforma y no las del tarifario de hoy
+  const recuperada = useRef(!!ed);
+  const borrador = useBorrador(`proforma-${ed ? `corregir-${ed.id}-${ed.editado_at ?? ''}` : plantilla ? `jalada-${plantilla.origen_proforma_id ?? plantilla.origen_anterior}` : checkinInicial ?? 'nueva'}`,
     { checkinId, numeroOt, cliente, vehiculo, tipoVehiculo, tipoCliente, aseguradora, empresaFlota, contactos, siniestro, severidad, moneda, tipoCambio, tarifaPano, tipoPintura,
       tarifaHora, origenRep, diasRep, diasMec, diasTrabajo, notas, validez, descCorp, mantenimiento, piezas, lineas },
     v => {
@@ -194,7 +233,7 @@ export default function QuotationForm({ onSuccess, checkinInicial, plantilla }: 
       setDiasMec(v.diasMec); setDiasTrabajo(v.diasTrabajo); setNotas(v.notas); setValidez(v.validez); setDescCorp(v.descCorp); setMantenimiento(!!v.mantenimiento); setPiezas(v.piezas); setLineas(v.lineas);
     },
     // Con solo lo que se precarga no hay nada que recuperar
-    (plantilla ? JSON.stringify(lineas) === JSON.stringify(lineasPlantilla) : !lineas.length) && !notas && (checkinInicial ? checkinId === checkinInicial : !cliente.nombre && !vehiculo.placa));
+    ed ? false : (plantilla ? JSON.stringify(lineas) === JSON.stringify(lineasPlantilla) : !lineas.length) && !notas && (checkinInicial ? checkinId === checkinInicial : !cliente.nombre && !vehiculo.placa));
 
   // Tarifas y moneda según el tipo de cliente
   // Tarifa del tipo de cliente; si la aseguradora / flota tiene precios propios (Configuración), mandan esos
@@ -211,10 +250,10 @@ export default function QuotationForm({ onSuccess, checkinInicial, plantilla }: 
   };
   useEffect(() => { if (cfg && !recuperada.current) aplicarTarifa(tipoCliente); }, [cfg]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const cambiarTipoCliente = (t: TipoCliente) => {
+  const cambiarTipoCliente = (t: TipoCliente, paga: string) => {
     setTipoCliente(t);
-    setAseguradora(t === 'PARTICULAR' ? 'Particular' : '');
-    aplicarTarifa(t);
+    setAseguradora(paga);
+    aplicarTarifa(t, paga);
   };
 
   // El ingreso elegido se envió mientras se hacía la proforma: ya tiene O.T.
@@ -237,8 +276,19 @@ export default function QuotationForm({ onSuccess, checkinInicial, plantilla }: 
     setAseguradora(ck.aseguradora || (ck.tipo_cliente === 'PARTICULAR' ? 'Particular' : ''));
     setEmpresaFlota(ck.empresa_flota ?? ''); setContactos(leerContactos(ck.contacto));
     if (ck.severidad) setSeveridad(ck.severidad);
+    // Lo marcado en recepción como daño del siniestro entra con sus trabajos; lo preexistente no se cotiza
+    const nuevas: Pieza[] = paraProforma(ck.danios).filter(d => !piezas.some(p => p.zonaId === d.zonaId && p.subcomponenteId === d.subcomponenteId))
+      .map(d => ({ zonaId: d.zonaId, subcomponenteId: d.subcomponenteId, nivel: d.nivel ?? 'MODERADO',
+        tipos: d.nivel === 'PERDIDA' && !d.trabajos!.includes('REEMPLAZO') ? ['REEMPLAZO', ...d.trabajos!] : d.trabajos! }));
+    if (nuevas.length) {
+      setPiezas(prev => [...prev, ...nuevas]);
+      setLineas(prev => [...prev, ...nuevas.flatMap(p => generarLineas(p, []))]);
+      if (ck.tipo_cliente) aplicarTarifa(ck.tipo_cliente, ck.aseguradora);
+      toast.success(`${nuevas.length} pieza(s) del siniestro traídas de recepción`);
+    }
   };
-  useEffect(() => { if (checkinInicial && ingresos.length && !recuperada.current) usarIngreso(checkinInicial); }, [checkinInicial, ingresos.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const danios = useMemo(() => leerDanios(ingresos.find((x: any) => x.id === checkinId)?.danios), [ingresos, checkinId]);
+  useEffect(() => { if (checkinInicial && ingresos.length && (cfg || sinCfg) && !recuperada.current && checkinId !== checkinInicial) usarIngreso(checkinInicial); }, [checkinInicial, ingresos.length, !!cfg, sinCfg]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const generarLineas = (pz: Pieza, previas: Linea[]): Linea[] => {
     const zona = ZONE_BY_ID[pz.zonaId];
@@ -377,7 +427,7 @@ export default function QuotationForm({ onSuccess, checkinInicial, plantilla }: 
   const porSeccion = (s: Seccion) => lineas.filter(l => l.seccion === s);
   const subSeccion = (s: Seccion) => redondear2(porSeccion(s).reduce((a, l) => a + totalLinea(l), 0));
   const valorBruto = redondear2(SECCIONES.reduce((a, s) => a + subSeccion(s.id), 0));
-  const pctCorp = Number(tarifario.descuento_corporativo_pct ?? 5);
+  const pctCorp = n(ed?.descuento_pct) || Number(tarifario.descuento_corporativo_pct ?? 5);
   const descuento = descCorp ? redondear2(valorBruto * pctCorp / 100) : 0;
   const valorVenta = redondear2(valorBruto - descuento);
   const igv = redondear2(valorVenta * IGV);
@@ -395,7 +445,7 @@ export default function QuotationForm({ onSuccess, checkinInicial, plantilla }: 
   const diasTrabajoSugerido = Math.max(1, diasPlanchado + diasPintura + diasMecanica);
   const diasTrabajoEf = diasTrabajo === '' ? diasTrabajoSugerido : n(diasTrabajo);
   const fechaEntrega = useMemo(() => {
-    const d = new Date(); d.setDate(d.getDate() + n(diasRep) + diasTrabajoEf + (hayMecanica ? n(diasMec) : 0));
+    const d = ed ? new Date(ed.createdAt) : new Date(); d.setDate(d.getDate() + n(diasRep) + diasTrabajoEf + (hayMecanica ? n(diasMec) : 0));
     return d.toLocaleDateString('es-PE', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
   }, [diasRep, diasTrabajoEf, hayMecanica, diasMec]);
   const simbolo = simboloMoneda(moneda);
@@ -406,7 +456,8 @@ export default function QuotationForm({ onSuccess, checkinInicial, plantilla }: 
   };
 
   // ─── Fotos (límite según severidad) ───
-  const maxFotos = severidades[severidad]?.fotos ?? 20;
+  const fotosGuardadas: any[] = (ed?.fotos ?? []).filter((f: any) => f.url);
+  const maxFotos = Math.max(0, (severidades[severidad]?.fotos ?? 20) - fotosGuardadas.length);
   const [fotos, setFotos] = useState<FotoLocal[]>([]);
   const [procesando, setProcesando] = useState(0);
   const inputCamara = useRef<HTMLInputElement>(null);
@@ -436,6 +487,19 @@ export default function QuotationForm({ onSuccess, checkinInicial, plantilla }: 
   });
   const mutation = useMutation({
     mutationFn: async ({ fotos: adjuntas, ...p }: any) => {
+      if (ed) {
+        const resultado: any = await rpc('editar_proforma', { p_id: ed.id, p: { ...p, editado_at: ed.editado_at ?? null }, p_motivo: motivo || null });
+        // La corrección ya quedó guardada: una foto que falle se avisa, no la deshace
+        let fallidas = 0;
+        for (const x of adjuntas) {
+          const id = crypto.randomUUID();
+          const path = `${ed.id}/${id}.${x.tipo === 'image/webp' ? 'webp' : 'jpg'}`;
+          const { error: e1 } = await supabase.storage.from('proforma-fotos').upload(path, x.blob, { contentType: x.tipo, cacheControl: '31536000', upsert: false });
+          const { error: e2 } = e1 ? { error: e1 } : await supabase.from('quotation_photos').insert({ id, cotizacionId: ed.id, path, zonaId: x.zonaId, zonaLabel: x.zonaLabel, width: x.width, height: x.height, bytes: x.blob.size, createdById: useAuthStore.getState().user?.id });
+          if (e2) fallidas++;
+        }
+        return { corregida: true, enviado: true, resultado, fallidas } as any;
+      }
       const op = String(p.checkin_id ?? '').startsWith('op:') ? { checkin_op: p.checkin_id.slice(3), checkin_id: undefined } : {};
       const payload = { ...p, ...op };
       const r = await enviar('PROFORMA', `${p.vehiculo.placa} · ${p.cliente.nombre}`, payload,
@@ -445,6 +509,14 @@ export default function QuotationForm({ onSuccess, checkinInicial, plantilla }: 
     },
     onSuccess: (r) => {
       borrador.limpiar();
+      if (r.corregida) {
+        toast.success(`Proforma ${r.resultado.numero} corregida`);
+        r.resultado.avisos?.forEach((a: string) => toast(a, { icon: '⚠️', duration: 9000 }));
+        if (r.fallidas) toast.error(`${r.fallidas} foto(s) no se pudieron subir: vuelve a agregarlas`, { duration: 9000 });
+        for (const k of ['quotations', 'orders', 'ingresos', 'ingreso-orden']) queryClient.invalidateQueries({ queryKey: [k] });
+        onSuccess?.(r.resultado);
+        return;
+      }
       if (!r.enviado) {
         toast.success(`Proforma guardada en este equipo como ${r.provisional}. Se enviará al volver internet`, { duration: 7000 });
         onSuccess?.({ pendiente: r.id });
@@ -468,6 +540,8 @@ export default function QuotationForm({ onSuccess, checkinInicial, plantilla }: 
     if (lineas.some(l => !l.descripcion.trim())) return toast.error('Hay líneas sin detalle');
     if (lineas.some(l => l.kmTexto && !n(l.km))) return toast.error('Falta el kilometraje del mantenimiento');
     if (sinCfg && !red) return toast.error('Este equipo no tiene guardadas las tarifas del taller. Conéctate un momento a internet y vuelve a guardar: lo escrito no se pierde');
+    if (ed && !red) return toast.error('Para corregir una proforma ya registrada necesitas internet. Lo escrito no se pierde');
+    if (ed?.aprobada && motivo.trim().length < 5) return toast.error('La proforma ya está aprobada: escribe el motivo de la corrección');
     if (procesando > 0) return toast.error('Espera a que terminen de procesarse las fotos');
     mutation.mutate({
       checkin_id: checkinId || undefined, numero_ot: numeroOt ?? undefined,
@@ -480,7 +554,7 @@ export default function QuotationForm({ onSuccess, checkinInicial, plantilla }: 
       notas: notas || undefined, validezDias: validez,
       tipo_servicio: mantenimiento ? 'MANTENIMIENTO' : undefined,
       origen_proforma_id: plantilla?.origen_proforma_id, origen_anterior: plantilla?.origen_anterior,
-      items: lineas.map(l => ({ ref: l.ref, km: l.ref ? l.km : undefined,
+      items: lineas.map(l => ({ adicional: l.adicional, ref: l.ref, km: l.ref ? l.km : undefined,
         seccion: l.seccion, descripcion: l.descripcion.trim(), zonaId: l.zonaId, zonaLabel: l.zonaLabel,
         subcomponenteId: l.subcomponenteId, subcomponenteLabel: l.subcomponenteLabel, tipoIntervencion: l.tipoIntervencion, nivelDanio: l.nivelDanio,
         cantidad: l.seccion === 'REPUESTO' ? n(l.cantidad) || 1 : undefined, medida: l.medida,
@@ -496,7 +570,6 @@ export default function QuotationForm({ onSuccess, checkinInicial, plantilla }: 
   const selectedZoneIds = [...new Set(piezas.map(p => p.zonaId))];
   const zonasLista = tipoVehiculo === 'LIVIANO' ? ZONES_BY_VIEW.extra : zonasDeLista(tipoVehiculo);
   const gruposLista = [...new Set(zonasLista.map(z => (z as any).grupo || 'Otras zonas'))];
-  const pagadoresTipo = pagadores.filter((p: any) => tipoCliente === 'PARTICULAR' ? false : tipoCliente === 'MINERIA' ? ['MINERIA', 'EMPRESA'].includes(p.tipo) : p.tipo === tipoCliente);
   const inputCls = 'bg-surface-800 border border-surface-700 rounded px-2 py-1.5 text-xs min-h-[40px] w-full';
 
   return (
@@ -504,7 +577,8 @@ export default function QuotationForm({ onSuccess, checkinInicial, plantilla }: 
       <AvisoBorrador b={{ recuperado: borrador.recuperado, descartar: () => {
         borrador.descartar();
         recuperada.current = false;
-        if (checkinInicial) usarIngreso(checkinInicial); else aplicarTarifa('PARTICULAR');
+        if (ed) recuperada.current = true;
+        else if (checkinInicial) usarIngreso(checkinInicial); else aplicarTarifa('PARTICULAR');
       } }} />
       {plantilla && (
         <div className="rounded-lg border border-brand-500/30 bg-brand-500/10 px-4 py-3 text-sm text-slate-700">
@@ -521,30 +595,14 @@ export default function QuotationForm({ onSuccess, checkinInicial, plantilla }: 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-3">
           <label className="block md:col-span-1">
             <span className="label">Ingreso (O.T.)</span>
-            <select className="select" value={checkinId} onChange={e => usarIngreso(e.target.value)}>
-              <option value="">Sin ingreso previo (O.T. al aprobar)</option>
+            <select className="select" value={checkinId} disabled={!!ed} onChange={e => usarIngreso(e.target.value)}>
+              <option value="">{ed ? (ed.numero_ot ? `O.T. ${ed.numero_ot}` : 'Sin O.T. todavía') : 'Sin ingreso previo (O.T. al aprobar)'}</option>
               {ingresos.map((ck: any) => (
                 <option key={ck.id} value={ck.id}>{ck.numero_ot ? `O.T. ${ck.numero_ot}` : `${ck.provisional} (sin enviar)`} · {ck.vehiculo?.placa} · {ck.cliente?.nombre}</option>
               ))}
             </select>
           </label>
-          <label className="block">
-            <span className="label">Tipo de cliente *</span>
-            <select className="select" value={tipoCliente} onChange={e => cambiarTipoCliente(e.target.value as TipoCliente)}>
-              {TIPOS_CLIENTE.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
-            </select>
-          </label>
-          <label className="block">
-            <span className="label">{tipoCliente === 'SEGURO' ? 'Cía. de seguro *' : tipoCliente === 'RENTING' ? 'Flota / renting *' : tipoCliente === 'MINERIA' ? 'Empresa minera *' : 'Paga'}</span>
-            {tipoCliente === 'PARTICULAR'
-              ? <input className="input" value="Particular" disabled />
-              : (
-                <select className="select" value={aseguradora} onChange={e => { setAseguradora(e.target.value); aplicarTarifa(tipoCliente, e.target.value); }}>
-                  <option value="">Elegir…</option>
-                  {pagadoresTipo.map((p: any) => <option key={p.id} value={p.nombre}>{p.nombre}</option>)}
-                </select>
-              )}
-          </label>
+          <SelectorCliente tipo={tipoCliente} aseguradora={aseguradora} pagadores={pagadores} onChange={(t, p) => cambiarTipoCliente(t as TipoCliente, p)} />
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <label className="block sm:col-span-2"><span className="label">Cliente / propietario *</span>
@@ -606,6 +664,14 @@ export default function QuotationForm({ onSuccess, checkinInicial, plantilla }: 
         </div>
         {numeroOt && <p className="text-xs text-brand-700 mt-2 font-semibold">Presupuesto N° {String(numeroOt).padStart(6, '0')} (O.T. del ingreso)</p>}
       </div>
+
+      {danios.length > 0 && !plantilla && (
+        <div className="card p-4">
+          <h3 className="font-semibold text-slate-800 text-sm uppercase tracking-wider">Marcado en recepción</h3>
+          <ResumenDanios danios={danios} />
+          {danios.some(d => d.tipo === 'PREEXISTENTE') && <p className="text-xs text-amber-700 mt-2">Los daños preexistentes no se cotizan. Si el cliente los quiere reparar, márcalos abajo en el diagrama.</p>}
+        </div>
+      )}
 
       {/* 2. Diagrama de daños (lo jalado ya trae sus líneas) */}
       {!plantilla && <div className="card p-4">
@@ -825,7 +891,7 @@ export default function QuotationForm({ onSuccess, checkinInicial, plantilla }: 
 
       {/* 5. Fotos */}
       <div className="card p-4">
-        <h3 className="font-semibold text-slate-800 mb-1 text-sm uppercase tracking-wider">{plantilla ? 4 : 5} · Fotos <span className="badge bg-surface-700 text-slate-600 ml-2">{fotos.length}/{maxFotos}</span></h3>
+        <h3 className="font-semibold text-slate-800 mb-1 text-sm uppercase tracking-wider">{plantilla ? 4 : 5} · Fotos <span className="badge bg-surface-700 text-slate-600 ml-2">{fotosGuardadas.length + fotos.length}/{maxFotos + fotosGuardadas.length}</span></h3>
         <p className="text-xs text-slate-500 mb-3">Límite según severidad ({severidad.toLowerCase()}). Se reducen en la tablet antes de subir.
           {fotos.length > 0 && <> Total {formatoKB(fotos.reduce((a, f) => a + f.blob.size, 0))}.</>}</p>
         <div className="flex flex-wrap gap-2 mb-3">
@@ -835,6 +901,11 @@ export default function QuotationForm({ onSuccess, checkinInicial, plantilla }: 
           <input ref={inputGaleria} type="file" accept="image/*" multiple className="hidden" onChange={e => { agregarFotos(e.target.files); e.target.value = ''; }} />
           {procesando > 0 && <span className="text-xs text-slate-500 self-center">Procesando {procesando}…</span>}
         </div>
+        {fotosGuardadas.length > 0 && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2 mb-2">
+            {fotosGuardadas.map((f: any) => <img key={f.id} src={f.url} alt={f.zonaLabel ?? ''} className="w-full aspect-[4/3] object-cover rounded-lg border border-surface-700" />)}
+          </div>
+        )}
         {fotos.length > 0 && (
           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2">
             {fotos.map(f => (
@@ -847,10 +918,16 @@ export default function QuotationForm({ onSuccess, checkinInicial, plantilla }: 
         )}
       </div>
 
+      {ed && (
+        <label className="card p-4 block"><span className="label">Motivo de la corrección{ed.aprobada ? ' *' : ' (opcional)'}</span>
+          <input className="input" value={motivo} onChange={e => setMotivo(e.target.value)} placeholder="Error de digitación, el cliente agregó un trabajo…" />
+          <span className="block text-xs text-slate-500 mt-1">Queda guardado cómo estaba antes, quién la cambió y cuándo.{ed.aprobada && ' El cambio se verá también en su orden de trabajo.'}</span></label>
+      )}
+
       <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3">
         <p className="text-sm text-slate-500 text-center sm:text-left">{lineas.length} línea(s) · Precio venta {simbolo} {total.toFixed(2)}</p>
         <button type="submit" disabled={mutation.isPending || !lineas.length} className="btn-primary gap-2 px-6 w-full sm:w-auto">
-          <FileText size={16} /> {mutation.isPending ? 'Guardando…' : 'Generar presupuesto'}
+          <FileText size={16} /> {mutation.isPending ? 'Guardando…' : ed ? 'Guardar corrección' : 'Generar presupuesto'}
         </button>
       </div>
     </form>

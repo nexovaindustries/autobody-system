@@ -8,6 +8,7 @@ import { fecha } from '@/lib/db';
 import { useBorrador, AvisoBorrador } from '@/lib/borrador';
 import { Page, PageHeader, Modal, Tabla, Field } from '@/components/ui/kit';
 import clsx from 'clsx';
+import LogoImpreso, { imprimirCuandoCargue } from '@/components/ui/LogoImpreso';
 
 // AB-PRO-F-13 · Encuesta de satisfacción al cliente
 const PREGUNTAS = [
@@ -83,11 +84,11 @@ function NuevaEncuesta({ onClose }: { onClose: () => void }) {
 }
 
 function CartaConformidad({ e, onListo }: { e: any; onListo: () => void }) {
-  React.useEffect(() => { setTimeout(() => { window.print(); onListo(); }, 400); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  React.useEffect(() => { imprimirCuandoCargue(onListo); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const root = document.getElementById('print-root'); if (!root) return null;
   return createPortal(
     <div className="print-only hidden print:block w-full max-w-[760px] mx-auto p-10 text-black bg-white text-[13px] leading-relaxed">
-      <p className="font-black text-xl mb-1">AUTO<span className="text-sky-600">BODY</span></p>
+      <LogoImpreso alto={64} className="mb-1" />
       <p className="text-right">Arequipa, {new Date().toLocaleDateString('es-PE', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
       <h2 className="text-center font-bold text-lg my-6">CARTA DE CONFORMIDAD DE REPARACIÓN</h2>
       <p>Yo, <b>{e.orden?.cliente?.nombre ?? '______________________'}</b>, declaro haber recibido a mi entera satisfacción el vehículo de placa

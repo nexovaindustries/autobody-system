@@ -2,6 +2,7 @@ import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { leerSetting } from '@/lib/db';
 import { NIVEL_LABEL } from '@/lib/baremo';
+import LogoImpreso from '@/components/ui/LogoImpreso';
 import { contactosTexto } from '@/lib/contacto';
 
 /** Presupuesto en formato AB-OP-F-02 (proformas por secciones, formato 3). */
@@ -43,8 +44,7 @@ export default function PrintPresupuesto({ q }: { q: any }) {
         <tbody>
           <tr>
             <td rowSpan={5} className="border border-gray-400 w-1/4 p-2 text-center align-middle">
-              <img src="logo-autobody.png" alt="" className="max-h-16 mx-auto" onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }} />
-              <p className="font-black text-lg leading-tight"><span>AUTO</span><span className="text-sky-600">BODY</span></p>
+              <LogoImpreso alto={64} className="mx-auto" />
             </td>
             <td className="border border-gray-400 text-center font-bold">FORMATO</td>
             <td className="border border-gray-400 px-2 font-semibold w-28">CÓDIGO:</td>
@@ -61,6 +61,7 @@ export default function PrintPresupuesto({ q }: { q: any }) {
       </table>
 
       <p className="text-center text-base font-black mb-2">PRESUPUESTO N° {numero}</p>
+      {q.editado_at && <p className="text-center text-[10px] -mt-1 mb-2">Corregido el {new Date(q.editado_at).toLocaleString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}. Reemplaza a las versiones anteriores.</p>}
       {String(q.numero).startsWith('PROV-') && <p className="text-center text-[10px] -mt-1 mb-2">{q.numero_ot ? `Código ${q.numero}. ` : ''}Número provisional: el definitivo se asigna al registrarse en el sistema.</p>}
 
       <table className="w-full border-collapse mb-3">
