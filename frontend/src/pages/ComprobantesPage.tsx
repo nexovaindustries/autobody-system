@@ -7,6 +7,7 @@ import { rpc, dinero, fecha, hoyLima, leerSetting } from '@/lib/db';
 import { useBorrador, AvisoBorrador } from '@/lib/borrador';
 import { BuscadorTercero, type Tercero } from '@/components/ui/Buscador';
 import { Page, PageHeader, Modal, Tabla, Badge, Field, SelectorMes } from '@/components/ui/kit';
+import { imprimirCuandoCargue } from '@/components/ui/LogoImpreso';
 import PrintComprobante from '@/components/comprobantes/PrintComprobante';
 import { useAuthStore } from '@/stores/authStore';
 import { puede } from '@autobody/shared';
@@ -304,7 +305,7 @@ export default function ComprobantesPage() {
   };
   useEffect(() => {
     if (!imprimir) return;
-    const t = setTimeout(() => { window.print(); setImprimir(null); }, 700);
+    const t = setTimeout(() => imprimirCuandoCargue(() => setImprimir(null)), 400);
     return () => clearTimeout(t);
   }, [imprimir]);
 

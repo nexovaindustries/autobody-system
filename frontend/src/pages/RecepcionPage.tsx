@@ -3,20 +3,25 @@ import { createPortal } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
-import { Plus, FileText, Printer, BarChart3 } from 'lucide-react';
+import { Plus, FileText, Printer, BarChart3, Pencil } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { rpc, leerOPaquete, fechaHora, TIPOS_CLIENTE, SEVERIDADES } from '@/lib/db';
+import { rpc, leerOPaquete, fechaHora, SEVERIDADES } from '@/lib/db';
 import { useBorrador, AvisoBorrador } from '@/lib/borrador';
 import { enviar, useCola, archivosLocales, Archivo } from '@/lib/offline/cola';
 import { Page, PageHeader, Modal, Tabla, Badge, SelectorMes, rangoMes } from '@/components/ui/kit';
 import FirmaPad, { FirmaPadRef } from '@/components/ui/FirmaPad';
-import { TIPOS_VEHICULO } from '@/components/vehicle/vehicleZonesConfig';
+import { TIPOS_VEHICULO, TipoVehiculo } from '@/components/vehicle/vehicleZonesConfig';
+import DaniosIngreso from '@/components/vehicle/DaniosIngreso';
+import { Danio, TIPOS_DANIO, leerDanios, nombreDanio, detalleDanio } from '@/lib/danios';
+import SelectorCliente from '@/components/ui/SelectorCliente';
+import LogoImpreso, { imprimirCuandoCargue } from '@/components/ui/LogoImpreso';
+import { enLinea, useRed } from '@/lib/offline/red';
 import { buscarPorPlaca, buscarCliente } from '@/lib/maestros';
 import HistorialAnterior from '@/components/historial/HistorialAnterior';
 import { useAuthStore } from '@/stores/authStore';
 import { puede } from '@autobody/shared';
 import clsx from 'clsx';
-import { guardarContactos, Contacto } from '@/lib/contacto';
+import { guardarContactos, leerContactos, Contacto } from '@/lib/contacto';
 import ContactosEditor from '@/components/ui/ContactosEditor';
 
 // Inventario de ingreso AB-OP-F-01
@@ -25,7 +30,8 @@ const INVENTARIO: Record<string, string[]> = {
   INTERIOR: ['Espejo', 'Tapasoles', 'Reloj', 'Llave de contacto', 'Radio', 'Parlantes', 'Pisos', 'Pestillos', 'Botiquín', 'Porta vasos'],
   MOTOR: ['Tapa de combustible', 'Radiador', 'Líquido de frenos', 'Fusibles', 'Varilla de aceite'],
   VARIOS: ['Llanta de repuesto', 'Gata', 'Palancas', 'Llave de ruedas', 'Triángulos', 'Extintor', 'Herramientas',
-    'Tarjeta de propiedad', 'SOAT', 'Cámara de retroceso', 'Sensores', 'Claxon'],
+    'Tarjeta de propiedad', 'SOAT', 'Cámara de retroceso', 'Sensores', 'Claxon',
+    'Conos', 'Tacos', 'Circulina', 'Pértiga', 'Pico y pala', 'Cable de batería', 'Cable de remolque'],
 };
 const GRUPO_LABEL: Record<string, string> = { EXTERIOR: 'Exteriores', INTERIOR: 'Interior', MOTOR: 'Motor', VARIOS: 'Varios' };
 const COMBUSTIBLE = ['E', '1/4', '1/2', '3/4', 'F'];
@@ -41,24 +47,29 @@ const INDICADORES: Record<string, { label: string; tono: any }> = {
 
 type ItemInv = { presente: boolean | null; cantidad: string };
 
-function NuevoIngreso({ onClose, onCreado }: { onClose: () => void; onCreado: (r: any) => void }) {
-  const [cliente, setCliente] = useState({ nombre: '', dni_ruc: '', telefono: '', email: '' });
-  const [vehiculo, setVehiculo] = useState({ placa: '', marca: '', modelo: '', anio: '', color: '', kilometraje: '', tipo: 'LIVIANO' });
-  const [tipoCliente, setTipoCliente] = useState('PARTICULAR');
-  const [aseguradora, setAseguradora] = useState('');
-  const [empresaFlota, setEmpresaFlota] = useState('');
-  const [contactos, setContactos] = useState<Contacto[]>([]);
-  const [severidad, setSeveridad] = useState('LEVE');
-  const [servicio, setServicio] = useState('');
-  const [combustible, setCombustible] = useState('1/2');
-  const [traslado, setTraslado] = useState(false);
-  const [obs, setObs] = useState('');
-  const [inv, setInv] = useState<Record<string, ItemInv>>({});
+/** Registrar un ingreso nuevo o, con `editar`, corregir uno ya registrado. */
+function FormIngreso({ onClose, onCreado, editar: ed }: { onClose: () => void; onCreado: (r: any) => void; editar?: any }) {
+  const [cliente, setCliente] = useState({ nombre: ed?.cliente?.nombre ?? '', dni_ruc: ed?.cliente?.dni_ruc ?? '', telefono: ed?.cliente?.telefono?.replace(/^-$/, '') ?? '', email: ed?.cliente?.email ?? '' });
+  const [vehiculo, setVehiculo] = useState({ placa: ed?.vehiculo?.placa ?? '', marca: ed?.vehiculo?.marca ?? '', modelo: ed?.vehiculo?.modelo ?? '', anio: String(ed?.vehiculo?.anio ?? ''),
+    color: ed?.vehiculo?.color ?? '', kilometraje: String(ed?.kilometraje ?? ''), tipo: ed?.vehiculo?.tipo || 'LIVIANO' });
+  const [tipoCliente, setTipoCliente] = useState<string>(ed?.tipo_cliente || 'PARTICULAR');
+  const [aseguradora, setAseguradora] = useState<string>(ed?.aseguradora ?? '');
+  const [empresaFlota, setEmpresaFlota] = useState<string>(ed?.empresa_flota ?? '');
+  const [contactos, setContactos] = useState<Contacto[]>(() => leerContactos(ed?.contacto));
+  const [severidad, setSeveridad] = useState<string>(ed?.severidad || 'LEVE');
+  const [servicio, setServicio] = useState<string>(ed?.tipo_servicio ?? '');
+  const [combustible, setCombustible] = useState<string>(ed ? ed.combustible ?? '' : '1/2');
+  const [traslado, setTraslado] = useState(!!ed?.autoriza_traslado);
+  const [obs, setObs] = useState<string>(ed?.observaciones ?? '');
+  const [danios, setDanios] = useState<Danio[]>(() => leerDanios(ed?.danios));
+  const [inv, setInv] = useState<Record<string, ItemInv>>(() =>
+    Object.fromEntries((ed?.items ?? []).map((i: any) => [`${i.grupo}|${i.item}`, { presente: i.presente, cantidad: i.cantidad == null ? '' : String(i.cantidad) }])));
   // Las firmas no se autoguardan: son trazos y se vuelven a pedir
-  const b = useBorrador('ingreso', { cliente, vehiculo, tipoCliente, aseguradora, empresaFlota, contactos, severidad, servicio, combustible, traslado, obs, inv }, v => {
+  const b = useBorrador(ed ? `ingreso-corregir-${ed.id}-${ed.editado_at ?? ''}` : 'ingreso', { cliente, vehiculo, tipoCliente, aseguradora, empresaFlota, contactos, severidad, servicio, combustible, traslado, obs, inv, danios }, v => {
     setCliente(v.cliente); setVehiculo(v.vehiculo); setTipoCliente(v.tipoCliente); setAseguradora(v.aseguradora); setEmpresaFlota(v.empresaFlota); setContactos(v.contactos);
-    setSeveridad(v.severidad); setServicio(v.servicio); setCombustible(v.combustible); setTraslado(v.traslado); setObs(v.obs); setInv(v.inv);
+    setSeveridad(v.severidad); setServicio(v.servicio); setCombustible(v.combustible); setTraslado(v.traslado); setObs(v.obs); setInv(v.inv); setDanios(leerDanios(v.danios));
   });
+  const red = useRed(s => s.enLinea);
   const [anteriores, setAnteriores] = useState(0);
   const [verHistorial, setVerHistorial] = useState(false);
   const firmaRecep = useRef<FirmaPadRef>(null);
@@ -67,6 +78,11 @@ function NuevoIngreso({ onClose, onCreado }: { onClose: () => void; onCreado: (r
   const { data: pagadores = [] } = useQuery({
     queryKey: ['pagadores'],
     queryFn: () => leerOPaquete<any[]>(supabase.from('pagadores').select('id, nombre, tipo, moneda, tarifa_pano, tarifa_hora').eq('activo', true).order('nombre'), p => p.pagadores),
+  });
+
+  // La O.T. se asigna al registrar; aquí se muestra la que sigue, y se actualiza por si otra persona registra antes
+  const { data: proximaOt, isError: sinOt } = useQuery({
+    queryKey: ['proxima-ot'], queryFn: () => rpc<number>('proxima_ot'), enabled: !ed && red, staleTime: 0, refetchInterval: 20_000, retry: 1,
   });
 
   const firma = async (pad: FirmaPadRef | null, nombre: string): Promise<Archivo[]> => {
@@ -78,22 +94,41 @@ function NuevoIngreso({ onClose, onCreado }: { onClose: () => void; onCreado: (r
     mutationFn: async () => {
       if (!vehiculo.placa) throw new Error('Falta la placa');
       if (!cliente.nombre) throw new Error('Falta el nombre del cliente / propietario');
+      if (tipoCliente !== 'PARTICULAR' && !aseguradora) throw new Error('Elige la aseguradora / empresa que paga');
+      if (ed && !enLinea()) throw new Error('Para corregir un ingreso ya registrado necesitas internet');
       const firmas = [...await firma(firmaRecep.current, 'recepcionista'), ...await firma(firmaCli.current, 'cliente')];
-      const items = Object.entries(INVENTARIO).flatMap(([grupo, lista]) => lista.map(item => {
-        const v = inv[`${grupo}|${item}`];
-        return { grupo, item, presente: v?.presente ?? null, cantidad: v?.cantidad || null };
-      })).filter(i => i.presente !== null || i.cantidad);
+      // Se recorre lo marcado y no la lista: al corregir no se pierde un ítem que ya no esté en el formato
+      const items = Object.entries(inv).map(([k, v]) => {
+        const [grupo, ...resto] = k.split('|');
+        return { grupo, item: resto.join('|'), presente: v.presente ?? null, cantidad: v.cantidad || null };
+      }).filter(i => i.presente !== null || i.cantidad);
       const p = {
         cliente, vehiculo, tipo_cliente: tipoCliente, aseguradora: tipoCliente === 'PARTICULAR' ? 'Particular' : aseguradora,
         empresa_flota: empresaFlota, contacto: guardarContactos(contactos), severidad, tipo_servicio: servicio, combustible, autoriza_traslado: traslado,
-        observaciones: obs, items,
+        observaciones: obs, items, danios,
       };
+      if (ed) {
+        const rutas: Record<string, string> = {};
+        for (const f of firmas) {
+          const path = `${ed.id}/${f.nombre}-${Date.now()}.png`;
+          const { error } = await supabase.storage.from('firmas').upload(path, f.blob, { contentType: f.tipo });
+          if (error) throw new Error('No se pudo subir la firma. Vuelve a guardar');
+          rutas[`firma_${f.nombre}_path`] = path;
+        }
+        const r = await rpc('editar_checkin', { p_id: ed.id, p: { ...p, ...rutas, editado_at: ed.editado_at ?? null } });
+        return { corregido: true, ...r };
+      }
       // Con internet se registra al momento; sin internet queda guardado en el equipo con un número provisional
       return enviar('INGRESO', `${vehiculo.placa} · ${cliente.nombre}`, p, firmas,
         prov => ({ ...p, numero_ot: prov, fecha: new Date().toISOString(), kilometraje: vehiculo.kilometraje || null }));
     },
-    onSuccess: r => {
+    onSuccess: (r: any) => {
       b.limpiar();
+      if (r.corregido) {
+        toast.success(`Ingreso O.T. ${r.numero_ot} corregido`);
+        r.avisos?.forEach((a: string) => toast(a, { icon: '⚠️', duration: 9000 }));
+        return onCreado(r);
+      }
       if (r.enviado) toast.success(`Ingreso registrado: O.T. ${r.resultado.numero_ot}`);
       else toast.success(`Ingreso guardado en este equipo como ${r.provisional}. La O.T. se asigna al volver internet`, { duration: 7000 });
       onCreado(r);
@@ -102,20 +137,13 @@ function NuevoIngreso({ onClose, onCreado }: { onClose: () => void; onCreado: (r
   });
 
   const setItem = (k: string, cambios: Partial<ItemInv>) => setInv(p => ({ ...p, [k]: { presente: p[k]?.presente ?? null, cantidad: p[k]?.cantidad ?? '', ...cambios } }));
-  const pagTipo = pagadores.filter((p: any) => tipoCliente === 'MINERIA' ? ['MINERIA', 'EMPRESA'].includes(p.tipo) : p.tipo === tipoCliente);
 
   return (
-    <Modal title="Nuevo ingreso vehicular (AB-OP-F-01)" onClose={onClose} ancho="max-w-4xl">
+    <Modal title={ed ? `Corregir ingreso vehicular (AB-OP-F-01) · O.T. ${ed.numero_ot}`
+      : `Nuevo ingreso vehicular (AB-OP-F-01) · ${!red || sinOt ? 'O.T. se asigna al enviar' : `O.T. ${proximaOt ?? '…'}`}`} onClose={onClose} ancho="max-w-4xl">
       <AvisoBorrador b={b} />
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <label className="block"><span className="label">Tipo de cliente</span>
-          <select className="select" value={tipoCliente} onChange={e => { setTipoCliente(e.target.value); setAseguradora(''); }}>
-            {TIPOS_CLIENTE.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}</select></label>
-        {tipoCliente !== 'PARTICULAR' && (
-          <label className="block"><span className="label">Cía. / empresa</span>
-            <select className="select" value={aseguradora} onChange={e => setAseguradora(e.target.value)}>
-              <option value="">Elegir…</option>{pagTipo.map((p: any) => <option key={p.id}>{p.nombre}</option>)}</select></label>
-        )}
+        <SelectorCliente tipo={tipoCliente} aseguradora={aseguradora} pagadores={pagadores} onChange={(t, a) => { setTipoCliente(t); setAseguradora(a); }} />
         <label className="block"><span className="label">Flota (si aplica)</span><input className="input" value={empresaFlota} onChange={e => setEmpresaFlota(e.target.value)} /></label>
         <label className="block"><span className="label">Severidad</span>
           <select className="select" value={severidad} onChange={e => setSeveridad(e.target.value)}>{SEVERIDADES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
@@ -179,9 +207,12 @@ function NuevoIngreso({ onClose, onCreado }: { onClose: () => void; onCreado: (r
         ))}
       </div>
 
-      <label className="block mt-4"><span className="label">Observaciones / daños visibles al ingreso</span>
+      <DaniosIngreso tipoVehiculo={vehiculo.tipo as TipoVehiculo} value={danios} onChange={setDanios} />
+
+      <label className="block mt-4"><span className="label">Observaciones</span>
         <textarea className="input resize-none" rows={3} value={obs} onChange={e => setObs(e.target.value)} /></label>
 
+      {ed && (ed.firma_recepcionista_path || ed.firma_cliente_path) && <p className="text-xs text-slate-500 mt-4">Las firmas ya guardadas se conservan. Firma de nuevo solo si el cliente debe aceptar el cambio.</p>}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
         <FirmaPad ref={firmaRecep} titulo="Firma del recepcionista" />
         <FirmaPad ref={firmaCli} titulo="Firma del cliente" />
@@ -191,7 +222,7 @@ function NuevoIngreso({ onClose, onCreado }: { onClose: () => void; onCreado: (r
       <div className="flex justify-end gap-2 mt-5">
         <button type="button" className="btn-secondary" onClick={onClose}>Cancelar</button>
         <button type="button" className="btn-primary" disabled={mutation.isPending} onClick={() => mutation.mutate()}>
-          {mutation.isPending ? 'Registrando…' : 'Registrar ingreso'}
+          {mutation.isPending ? 'Guardando…' : ed ? 'Guardar corrección' : 'Registrar ingreso'}
         </button>
       </div>
     </Modal>
@@ -213,19 +244,22 @@ function PrintCheckin({ ck, onListo }: { ck: any; onListo: () => void }) {
         const m = Object.fromEntries((data || []).map((d: any) => [d.path, d.signedUrl]));
         setFirmas({ r: m[ck.firma_recepcionista_path], c: m[ck.firma_cliente_path] });
       }
-      setTimeout(() => { window.print(); onListo(); }, 800);
+      imprimirCuandoCargue(onListo);
     })();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const root = document.getElementById('print-root');
   if (!root) return null;
   const items: any[] = ck.items || [];
+  const danios = leerDanios(ck.danios);
+  // Lo que no está en la lista actual (ingresos con un formato anterior) también se imprime
+  const listaDe = (g: string) => [...INVENTARIO[g], ...items.filter(x => x.grupo === g && !INVENTARIO[g].includes(x.item)).map(x => x.item)];
   const td = 'border border-gray-300 px-2 py-0.5';
   return createPortal(
     <div className="print-only hidden print:block w-full max-w-[800px] mx-auto p-6 text-black bg-white text-[11px]">
-      <div className="flex justify-between border-b-2 border-black pb-2 mb-2">
-        <p className="font-black text-lg">AUTO<span className="text-sky-600">BODY</span></p>
+      <div className="flex justify-between items-center border-b-2 border-black pb-2 mb-2">
+        <LogoImpreso alto={48} />
         <p className="font-black text-base">RECEPCIÓN DE VEHÍCULO · {ck.pendiente ? <>N° provisional {ck.numero_ot}</> : <>O.T. {ck.numero_ot}</>}</p>
-        <p className="text-right">AB-OP-F-01<br />{fechaHora(ck.fecha)}</p>
+        <p className="text-right">AB-OP-F-01 · <b>{ck.pendiente ? ck.numero_ot : `O.T. ${ck.numero_ot}`}</b><br />{fechaHora(ck.fecha)}{ck.editado_at && <><br /><span className="text-[9px]">Corregido {fechaHora(ck.editado_at)}</span></>}</p>
       </div>
       <table className="w-full border-collapse mb-2"><tbody>
         <tr><td className={td + ' font-semibold'}>Propietario</td><td className={td}>{ck.cliente?.nombre}</td><td className={td + ' font-semibold'}>Placa</td><td className={td + ' font-mono font-bold'}>{ck.vehiculo?.placa}</td></tr>
@@ -233,17 +267,27 @@ function PrintCheckin({ ck, onListo }: { ck: any; onListo: () => void }) {
         <tr><td className={td + ' font-semibold'}>Cliente / Cía.</td><td className={td}>{ck.aseguradora}{ck.empresa_flota ? ` / ${ck.empresa_flota}` : ''}</td><td className={td + ' font-semibold'}>Km · Combustible</td><td className={td}>{ck.kilometraje ?? '—'} · {ck.combustible ?? '—'}</td></tr>
         <tr><td className={td + ' font-semibold'}>Servicio</td><td className={td}>{ck.tipo_servicio ?? '—'}</td><td className={td + ' font-semibold'}>Severidad · Traslado</td><td className={td}>{ck.severidad ?? '—'} · {ck.autoriza_traslado ? 'Sí autoriza' : 'No autoriza'}</td></tr>
       </tbody></table>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-2 gap-2 items-start">
         {Object.keys(INVENTARIO).map(g => (
           <table key={g} className="w-full border-collapse"><tbody>
             <tr><td colSpan={3} className="border border-gray-400 bg-gray-100 font-bold px-2">{GRUPO_LABEL[g]}</td></tr>
-            {INVENTARIO[g].map(it => {
+            {listaDe(g).map(it => {
               const v = items.find(x => x.grupo === g && x.item === it);
               return <tr key={it}><td className={td}>{it}</td><td className={td + ' text-center w-10'}>{v?.presente === true ? 'Sí' : v?.presente === false ? 'No' : ''}</td><td className={td + ' text-center w-10'}>{v?.cantidad ?? ''}</td></tr>;
             })}
           </tbody></table>
         ))}
       </div>
+      {danios.length > 0 && (
+        <table className="w-full border-collapse mt-2"><tbody>
+          <tr><td colSpan={3} className="border border-gray-400 bg-gray-100 font-bold px-2">Estado del vehículo</td></tr>
+          {TIPOS_DANIO.map(t => danios.filter(d => d.tipo === t.id).map((d, i, l) => (
+            <tr key={`${d.zonaId}|${d.subcomponenteId}`}>
+              {i === 0 && <td rowSpan={l.length} className={td + ' font-semibold w-36 align-top'}>{t.label}</td>}
+              <td className={td}>{nombreDanio(d)}</td><td className={td + ' w-1/3'}>{detalleDanio(d)}</td>
+            </tr>)))}
+        </tbody></table>
+      )}
       {ck.observaciones && <p className="mt-2 border border-gray-300 p-2"><b>Observaciones:</b> {ck.observaciones}</p>}
       <p className="mt-2 text-[9px] text-gray-600">El cliente declara conforme el estado e inventario de ingreso descrito. Autobody no se responsabiliza por objetos de valor no declarados.</p>
       <div className="flex justify-around mt-6 text-center">
@@ -258,6 +302,7 @@ export default function RecepcionPage() {
   const [anio, setAnio] = useState(hoy.getFullYear());
   const [mes, setMes] = useState(hoy.getMonth() + 1);
   const [nuevo, setNuevo] = useState(false);
+  const [corregir, setCorregir] = useState<any>(null);
   const [imprimir, setImprimir] = useState<any>(null);
   const [verEstad, setVerEstad] = useState(false);
   const navigate = useNavigate();
@@ -270,7 +315,7 @@ export default function RecepcionPage() {
     queryFn: async () => {
       const [ini, fin] = rangoMes(anio, mes);
       const { data, error } = await supabase.from('vehicle_checkins')
-        .select('*, cliente:customers(nombre, dni_ruc, telefono), vehiculo:vehicles(placa, marca, modelo, color, anio, tipo), items:checkin_items(*)')
+        .select('*, cliente:customers(nombre, dni_ruc, telefono, email), vehiculo:vehicles(placa, marca, modelo, color, anio, tipo), items:checkin_items(*)')
         .gte('fecha', ini).lt('fecha', fin).order('numero_ot', { ascending: false });
       if (error) throw error;
       return data ?? [];
@@ -359,6 +404,7 @@ export default function RecepcionPage() {
                       {Object.entries(INDICADORES).filter(([k]) => k !== f.indicador).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
                     </select>
                   )}
+                  {recepcion && <button className="btn-ghost px-2" title="Corregir ingreso" aria-label={`Corregir ingreso O.T. ${f.numero_ot}`} onClick={() => setCorregir(f)}><Pencil size={15} /></button>}
                   <button className="btn-ghost px-2" title="Imprimir AB-OP-F-01" onClick={() => setImprimir(f)}><Printer size={15} /></button>
                 </div>
               ),
@@ -367,7 +413,10 @@ export default function RecepcionPage() {
         />
       )}
 
-      {nuevo && <NuevoIngreso onClose={() => setNuevo(false)} onCreado={() => { setNuevo(false); qc.invalidateQueries({ queryKey: ['ingresos'] }); qc.invalidateQueries({ queryKey: ['ingresos-sin-proforma'] }); }} />}
+      {(nuevo || corregir) && <FormIngreso key={corregir?.id ?? 'nuevo'} editar={corregir ?? undefined} onClose={() => { setNuevo(false); setCorregir(null); }} onCreado={() => {
+        setNuevo(false); setCorregir(null);
+        for (const k of ['ingresos', 'ingresos-sin-proforma', 'quotations', 'orders', 'ingreso-orden']) qc.invalidateQueries({ queryKey: [k] });
+      }} />}
       {imprimir && <PrintCheckin ck={imprimir} onListo={() => setImprimir(null)} />}
     </Page>
   );

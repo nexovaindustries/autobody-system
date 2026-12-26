@@ -36,6 +36,7 @@ Aplicadas (registro de Supabase, `supabase_migrations`):
 | 20261226 | erp_f18_mantenimiento | `20261226_erp_f18_mantenimiento.sql`: `quotations.tipo_servicio`, `origen_proforma_id`, `origen_anterior`, `quotation_items.adicional`; `plantilla_mantenimiento` y `crear_proforma` (jalar un mantenimiento a otra placa: de lo jalado solo cambia el precio y el kilometraje del detalle). |
 | 20261226 | erp_f18b_mantenimiento_globales | `20261226_erp_f18b_mantenimiento_globales.sql`: `plantilla_mantenimiento` suma la mano de obra que el sistema anterior cobraba como monto global por sección y devuelve la base original |
 | 20261226 | erp_f19_sin_internet | `20261226_erp_f19_sin_internet.sql`: `sincronizar()` registra una sola vez lo hecho sin internet y detecta cambios de otra persona; `paquete_sin_internet()` entrega lo mínimo para trabajar sin conexión. |
+| 20261226 | erp_f20_correcciones | `20261226_erp_f20_correcciones.sql`: `editar_checkin()`, `editar_proforma()` y `editar_orden()` corrigen lo ya creado y dejan el antes y el después en `auditoria`; `proxima_ot()` muestra la O.T. que sigue; el paquete sin internet incluye los daños marcados en recepción. |
 
 F13 a F17 se aplicaron el 26 de diciembre de 2026, junto con la Edge Function `sunat` (versión 15) y el frontend de la misma versión.
 

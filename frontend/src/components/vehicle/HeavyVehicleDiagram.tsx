@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import clsx from 'clsx';
 import { ZONE_BY_ID } from './vehicleZonesConfig';
+import { COLOR_DANIO } from './VehicleDiagram';
 
 /**
  * Diagrama de vehículos pesados (tracto, bus y camión de cabina chata), mismo estilo que el del auto:
@@ -15,6 +16,7 @@ interface Props {
   onZoneClick: (zoneId: string) => void;
   activeZone?: string | null;
   selectedSubcomponents?: { zonaId: string }[];
+  colores?: Record<string, string>;
 }
 
 interface Vista {
@@ -535,7 +537,7 @@ const VISTAS: Record<Tipo, Vista[]> = {
   ],
 };
 
-export default function HeavyVehicleDiagram({ tipo, selectedZones, onZoneClick, activeZone, selectedSubcomponents = [] }: Props) {
+export default function HeavyVehicleDiagram({ tipo, selectedZones, onZoneClick, activeZone, selectedSubcomponents = [], colores }: Props) {
   const vistas = VISTAS[tipo];
   const [vistaId, setVistaId] = useState(vistas[0].id);
   const vista = vistas.find(v => v.id === vistaId) ?? vistas[0];
@@ -555,6 +557,7 @@ export default function HeavyVehicleDiagram({ tipo, selectedZones, onZoneClick, 
       className: clsx(
         'cursor-pointer transition-all duration-200 [stroke-width:1.5]',
         activa ? 'fill-brand-500/50 stroke-brand-600'
+          : colores?.[zoneId] ? COLOR_DANIO[colores[zoneId]]
           : marcada ? 'fill-brand-400/30 stroke-brand-500'
           : clsx(base, 'hover:fill-brand-500/20 hover:stroke-brand-500')
       ),
@@ -588,7 +591,7 @@ export default function HeavyVehicleDiagram({ tipo, selectedZones, onZoneClick, 
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex gap-1.5 bg-surface-900 border border-surface-800 rounded-xl p-1.5 shadow-inner">
+      <div className="flex flex-wrap gap-1.5 bg-surface-900 border border-surface-800 rounded-xl p-1.5 shadow-inner">
         {vistas.map(v => {
           const n = cuentaVista(v);
           const actual = v.id === vista.id;

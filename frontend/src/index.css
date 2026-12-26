@@ -133,7 +133,7 @@
     width: 100% !important;
     max-width: 100% !important;
     margin: 0 !important;
-    padding: 0 !important;
+    padding: 0 1px !important; /* sin esto se corta el borde de las tablas */
     background: white !important;
     color: black !important;
   }

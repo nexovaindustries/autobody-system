@@ -5,6 +5,7 @@ import { es } from 'date-fns/locale';
 import { INTERVENTION_LABELS } from '@autobody/shared';
 import { NIVEL_LABEL } from '@/lib/baremo';
 import { simboloMoneda, nombreMoneda } from '@/lib/moneda';
+import LogoImpreso from '@/components/ui/LogoImpreso';
 import PrintPresupuesto from './PrintPresupuesto';
 
 interface PrintQuotationProps {
@@ -88,8 +89,7 @@ export default function PrintQuotation({ quotation }: PrintQuotationProps) {
       <div className="flex justify-between items-start border-b-2 border-gray-800 pb-6 mb-6">
         <div>
           <h1 className="text-3xl font-extrabold tracking-tight text-gray-900 flex items-center gap-1">
-            AUTO<span className="text-red-600">BODY</span>
-            <span className="text-sm font-normal text-gray-500 ml-2">SAC</span>
+            <LogoImpreso alto={64} />
           </h1>
           <p className="text-xs text-gray-600 mt-1 font-semibold">TALLER MULTIMARCA DE PLANCHADO Y PINTURA</p>
           <p className="text-xs text-gray-500 mt-2">Av. Aviación Km. 6 Interior, Cerro Colorado - Arequipa</p>

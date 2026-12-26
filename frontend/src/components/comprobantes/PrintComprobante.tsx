@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import QRCode from 'qrcode';
 import { montoEnLetras } from '@/lib/letras';
+import LogoImpreso from '@/components/ui/LogoImpreso';
 
 const NOMBRE: Record<string, string> = { '01': 'FACTURA ELECTRÓNICA', '03': 'BOLETA DE VENTA ELECTRÓNICA', '07': 'NOTA DE CRÉDITO ELECTRÓNICA' };
 const TIPO_DOC: Record<string, string> = { '6': 'RUC', '1': 'DNI', '4': 'C.E.', '0': 'DOC.' };
@@ -31,7 +32,7 @@ export default function PrintComprobante({ cpe, items, empresa, referencia, cuen
     <div className="print-only hidden print:block w-full max-w-[800px] mx-auto p-6 text-black bg-white font-sans text-[11px]">
       <div className="flex items-start gap-4 mb-4">
         <div className="flex-1">
-          <img src="logo-autobody.png" alt="" className="max-h-16 mb-2" />
+          <LogoImpreso alto={64} className="mb-2" />
           <p className="font-bold text-[13px]">{empresa?.razon_social}</p>
           <p>{empresa?.direccion_fiscal || empresa?.direccion}{empresa?.distrito ? ` - ${empresa.distrito}` : ''}{empresa?.departamento ? ` - ${empresa.departamento}` : ''}</p>
           {empresa?.telefono && <p>Teléfono: {empresa.telefono}</p>}
