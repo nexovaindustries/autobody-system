@@ -6,6 +6,7 @@ import { toast } from 'react-hot-toast';
 import { Plus, FileText, Printer, BarChart3 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { rpc, fechaHora, TIPOS_CLIENTE, SEVERIDADES } from '@/lib/db';
+import { useBorrador, AvisoBorrador } from '@/lib/borrador';
 import { Page, PageHeader, Modal, Tabla, Badge, SelectorMes, rangoMes } from '@/components/ui/kit';
 import FirmaPad, { FirmaPadRef } from '@/components/ui/FirmaPad';
 import { TIPOS_VEHICULO } from '@/components/vehicle/vehicleZonesConfig';
@@ -52,6 +53,11 @@ function NuevoIngreso({ onClose, onCreado }: { onClose: () => void; onCreado: (r
   const [traslado, setTraslado] = useState(false);
   const [obs, setObs] = useState('');
   const [inv, setInv] = useState<Record<string, ItemInv>>({});
+  // Las firmas no se autoguardan: son trazos y se vuelven a pedir
+  const b = useBorrador('ingreso', { cliente, vehiculo, tipoCliente, aseguradora, empresaFlota, contactos, severidad, servicio, combustible, traslado, obs, inv }, v => {
+    setCliente(v.cliente); setVehiculo(v.vehiculo); setTipoCliente(v.tipoCliente); setAseguradora(v.aseguradora); setEmpresaFlota(v.empresaFlota); setContactos(v.contactos);
+    setSeveridad(v.severidad); setServicio(v.servicio); setCombustible(v.combustible); setTraslado(v.traslado); setObs(v.obs); setInv(v.inv);
+  });
   const [anteriores, setAnteriores] = useState(0);
   const [verHistorial, setVerHistorial] = useState(false);
   const firmaRecep = useRef<FirmaPadRef>(null);
@@ -90,7 +96,7 @@ function NuevoIngreso({ onClose, onCreado }: { onClose: () => void; onCreado: (r
         },
       });
     },
-    onSuccess: (r: any) => { toast.success(`Ingreso registrado: O.T. ${r.numero_ot}`); onCreado(r); },
+    onSuccess: (r: any) => { b.limpiar(); toast.success(`Ingreso registrado: O.T. ${r.numero_ot}`); onCreado(r); },
     onError: (e: any) => toast.error(e.message),
   });
 
@@ -99,6 +105,7 @@ function NuevoIngreso({ onClose, onCreado }: { onClose: () => void; onCreado: (r
 
   return (
     <Modal title="Nuevo ingreso vehicular (AB-OP-F-01)" onClose={onClose} ancho="max-w-4xl">
+      <AvisoBorrador b={b} />
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <label className="block"><span className="label">Tipo de cliente</span>
           <select className="select" value={tipoCliente} onChange={e => { setTipoCliente(e.target.value); setAseguradora(''); }}>

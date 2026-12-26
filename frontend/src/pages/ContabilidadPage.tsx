@@ -8,6 +8,10 @@ import { Page, PageHeader, Tabs, Badge, Field, Empty, SelectorMes } from '@/comp
 import { useAuthStore } from '@/stores/authStore';
 import { puede } from '@autobody/shared';
 import ReportesContables from '@/components/contabilidad/Reportes';
+import Desempeno from '@/components/contabilidad/Desempeno';
+import LibroCajaBancos from '@/components/contabilidad/CajaBancos';
+import { AsientosDiarios, DiarioSimplificado } from '@/components/contabilidad/Asientos';
+import Daot from '@/components/contabilidad/Daot';
 
 const LIBROS: Record<string, string> = { RV: 'Ventas', RC: 'Compras', CB: 'Caja y bancos', DI: 'Diario', AP: 'Apertura', CI: 'Cierre' };
 const f2 = (v: any) => Number(v || 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -190,6 +194,8 @@ function Periodos() {
 }
 
 const LIBROS_PLE: { codigo: string; nombre: string; detalle: string }[] = [
+  { codigo: '050200', nombre: '5.2 Diario de Formato Simplificado', detalle: 'El que corresponde a una MYPE: reemplaza al 5.1 y al 6.1.' },
+  { codigo: '050400', nombre: '5.4 Plan contable del simplificado', detalle: 'Acompaña al Diario Simplificado.' },
   { codigo: '050100', nombre: '5.1 Libro Diario', detalle: 'Todos los asientos del mes (enero incluye la apertura).' },
   { codigo: '050300', nombre: '5.3 Plan contable utilizado', detalle: 'Acompaña al Libro Diario.' },
   { codigo: '060100', nombre: '6.1 Libro Mayor', detalle: 'Movimientos del mes ordenados por cuenta.' },
@@ -241,17 +247,29 @@ function LibrosPle({ anio, mes }: { anio: number; mes: number }) {
   );
 }
 
+const TABS = [
+  { id: 'desempeno', label: 'Desempeño' }, { id: 'cajabancos', label: 'Libro caja y bancos' }, { id: 'asientos', label: 'Asientos diarios' }, { id: 'simplificado', label: 'Diario simplificado' },
+  { id: 'diario', label: 'Todos los asientos' }, { id: 'reportes', label: 'Reportes' }, { id: 'daot', label: 'DAOT' }, { id: 'balance', label: 'Balance de comprobación' },
+  { id: 'plan', label: 'Plan de cuentas' }, { id: 'periodos', label: 'Períodos' }, { id: 'ple', label: 'Libros PLE' },
+] as const;
+type Tab = (typeof TABS)[number]['id'];
+
 export default function ContabilidadPage() {
   const hoy = new Date();
-  const [tab, setTab] = useState<'diario' | 'reportes' | 'balance' | 'plan' | 'periodos' | 'ple'>('diario');
+  const [tab, setTab] = useState<Tab>('desempeno');
   const [anio, setAnio] = useState(hoy.getFullYear());
   const [mes, setMes] = useState(hoy.getMonth() + 1);
   return (
     <Page>
-      <PageHeader title="Contabilidad" subtitle="Asientos generados por ventas, compras y caja (motor único)">
+      <PageHeader title="Contabilidad" subtitle="Desempeño, libros y reportes">
         <SelectorMes anio={anio} mes={mes} onChange={(a, m) => { setAnio(a); setMes(m); }} />
       </PageHeader>
-      <Tabs value={tab} onChange={setTab} opciones={[{ id: 'diario', label: 'Libro diario' }, { id: 'reportes', label: 'Reportes' }, { id: 'balance', label: 'Balance de comprobación' }, { id: 'plan', label: 'Plan de cuentas' }, { id: 'periodos', label: 'Períodos' }, { id: 'ple', label: 'Libros PLE' }]} />
+      <Tabs value={tab} onChange={setTab} opciones={[...TABS]} />
+      {tab === 'desempeno' && <Desempeno anio={anio} mes={mes} />}
+      {tab === 'cajabancos' && <LibroCajaBancos anio={anio} mes={mes} />}
+      {tab === 'asientos' && <AsientosDiarios anio={anio} mes={mes} />}
+      {tab === 'simplificado' && <DiarioSimplificado anio={anio} mes={mes} irA={setTab} />}
+      {tab === 'daot' && <Daot anio={anio} />}
       {tab === 'diario' && <Diario anio={anio} mes={mes} />}
       {tab === 'reportes' && <ReportesContables anio={anio} mes={mes} />}
       {tab === 'balance' && <Balance anio={anio} />}

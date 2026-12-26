@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, FileText, ClipboardList, Users, LogOut, Wrench, Timer, CarFront, Wallet, Receipt, ShoppingCart,
-  BookOpen, ParkingSquare, Smile, Contact, Settings, MoreHorizontal, X, Warehouse, Building2,
+  BookOpen, ParkingSquare, Smile, Contact, Settings, MoreHorizontal, X, Warehouse, Building2, UserRound,
 } from 'lucide-react';
 import { useAuthStore } from '@/stores/authStore';
 import { motion } from 'motion/react';
@@ -28,6 +28,7 @@ export const GRUPOS: { titulo: string; items: Item[] }[] = [
       { to: '/app/caja', icon: Wallet, label: 'Caja', roles: ['CONTABILIDAD', 'VENTAS', 'RECEPCIONISTA', 'GERENCIA'] },
       { to: '/app/comprobantes', icon: Receipt, label: 'Comprobantes', roles: ['CONTABILIDAD', 'VENTAS', 'RECEPCIONISTA', 'GERENCIA'] },
       { to: '/app/compras', icon: ShoppingCart, label: 'Compras', roles: ['CONTABILIDAD', 'VENTAS', 'GERENCIA'] },
+      { to: '/app/clientes', icon: UserRound, label: 'Clientes', roles: ['CONTABILIDAD', 'VENTAS', 'RECEPCIONISTA', 'GERENCIA'] },
       { to: '/app/proveedores', icon: Building2, label: 'Proveedores', roles: ['CONTABILIDAD', 'VENTAS', 'GERENCIA'] },
       { to: '/app/contabilidad', icon: BookOpen, label: 'Contabilidad', roles: ['CONTABILIDAD', 'GERENCIA'] },
     ],

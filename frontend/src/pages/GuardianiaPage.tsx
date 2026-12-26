@@ -4,6 +4,7 @@ import { toast } from 'react-hot-toast';
 import { Plus } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { rpc, dinero, fecha } from '@/lib/db';
+import { useBorrador, AvisoBorrador } from '@/lib/borrador';
 import { Page, PageHeader, Modal, Tabla, Badge, Field } from '@/components/ui/kit';
 import { useAuthStore } from '@/stores/authStore';
 import { puede } from '@autobody/shared';
@@ -21,6 +22,7 @@ function Nueva({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient();
   const [placa, setPlaca] = useState('');
   const [f, setF] = useState({ motivo: 'NO_RECOGIDO', fecha_inicio: new Date().toISOString().slice(0, 10), dias_gracia: '1', tarifa_dia: '15', moneda: 'USD' });
+  const b = useBorrador('guardiania', { placa, f }, v => { setPlaca(v.placa); setF(v.f); });
   const { data: veh } = useQuery({
     queryKey: ['veh-placa', placa], enabled: placa.length >= 5,
     queryFn: async () => (await supabase.from('vehicles').select('id, placa, marca, modelo').eq('placa', placa.toUpperCase()).maybeSingle()).data,
@@ -35,11 +37,12 @@ function Nueva({ onClose }: { onClose: () => void }) {
       });
       if (error) throw error;
     },
-    onSuccess: () => { toast.success('Guardianía registrada'); qc.invalidateQueries({ queryKey: ['guardiania'] }); onClose(); },
+    onSuccess: () => { b.limpiar(); toast.success('Guardianía registrada'); qc.invalidateQueries({ queryKey: ['guardiania'] }); onClose(); },
     onError: (e: any) => toast.error(e.message),
   });
   return (
     <Modal title="Nueva guardianía" onClose={onClose}>
+      <AvisoBorrador b={b} />
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <Field label="Placa"><input className="input font-mono uppercase" value={placa} onChange={e => setPlaca(e.target.value.toUpperCase())} /></Field>
         <div className="text-sm self-end min-h-[44px] flex items-center">{veh ? `${(veh as any).marca} ${(veh as any).modelo}` : placa.length >= 5 ? 'No encontrado' : ''}</div>

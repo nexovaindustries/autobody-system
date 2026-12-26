@@ -43,6 +43,21 @@ for (const c of [factura, nc]) {
   try { ok = sx.checkSignature(xml); } catch (e) { err = e.message; }
   console.log(`${c.serie}-${c.numero}: firma válida según xml-crypto = ${ok}${err ? ' · ' + err : ''} | hash ${hash.slice(0, 12)}… | ${xml.length} bytes`);
 }
+// Bajas: comunicación (RA) y resumen diario (RC) con respuesta simulada de SUNAT
+const comun = { correlativo: 1, fecha_envio: factura.fecha, fecha_documento: factura.fecha, motivo: 'ERROR EN DATOS & MONTO', moneda: 'PEN', base: 1000, igv: 180, total: 1180 };
+for (const b of [
+  { ...comun, clase: 'RA', tipo: '01', serie: 'F001', numero: 999001, receptor: { tipo_doc: '6', numero: '20100047218' } },
+  { ...comun, clase: 'RC', tipo: '07', serie: 'BC01', numero: 5, receptor: { tipo_doc: '1', numero: '12345678' }, referencia: { tipo: '03', serie: 'B001', numero: 9 } },
+]) {
+  const { xml } = S.firmar(S.construirBaja(empresa, b), b.clase, cert);
+  const sx = new SignedXml({ publicCert: fs.readFileSync('prueba.crt', 'utf8') });
+  sx.loadSignature(new DOMParser().parseFromString(xml, 'text/xml').getElementsByTagNameNS('http://www.w3.org/2000/09/xmldsig#', 'Signature')[0]);
+  let ok = false, err = '';
+  try { ok = sx.checkSignature(xml); } catch (e) { err = e.message; }
+  const env = await S.enviarBaja(empresa, b, { solUsuario: 'X', solClave: 'Y', endpoint: 'http://x' }, cert, async () => new Response('<r><ticket>123</ticket></r>'));
+  const est = async (c) => (await S.consultarTicket(empresa.ruc, '123', { solUsuario: 'X', solClave: 'Y', endpoint: 'http://x' }, async () => new Response(`<r><status><statusCode>${c}</statusCode></status></r>`))).estado;
+  console.log(`${S.idBaja(b)}: firma válida = ${ok}${err ? ' · ' + err : ''} | ticket ${env.ticket} | 98 → ${await est('98')} · 0 → ${await est('0')} · 99 → ${await est('99')}`);
+}
 console.log('letras:', S.montoEnLetras(1180, 'PEN'), '|', S.montoEnLetras(21521.05, 'USD'), '|', S.montoEnLetras(1001000.5, 'PEN'));
 
 if (process.argv[2] === 'beta') {

@@ -9,14 +9,14 @@ import { Tabla, Empty, Field, Badge, NumeroAnimado } from '@/components/ui/kit';
 
 // Paleta validada (dataviz/validate_palette.js, modo claro): azul · naranja · aqua.
 // El color sigue a la serie en todos los gráficos: ventas azul, costo variable naranja, costo fijo aqua.
-const C = { ventas: '#257de0', variable: '#f47230', fijo: '#00b894', negativo: '#ec4647', meta: '#666666', grid: '#ececec', texto: '#666666' };
+export const C = { ventas: '#257de0', variable: '#f47230', fijo: '#00b894', negativo: '#ec4647', meta: '#666666', grid: '#ececec', texto: '#666666' };
 const MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Set', 'Oct', 'Nov', 'Dic'];
 
-const soles = (n: number | null | undefined, dec = 0) =>
+export const soles = (n: number | null | undefined, dec = 0) =>
   `S/ ${Number(n || 0).toLocaleString('es-PE', { minimumFractionDigits: dec, maximumFractionDigits: dec })}`;
-const miles = (n: number) => (Math.abs(n) >= 1000 ? `${(n / 1000).toLocaleString('es-PE', { maximumFractionDigits: 0 })}k` : String(Math.round(n)));
-const pct = (a: number, b: number) => (b ? (a / b) * 100 : 0);
-const fmtPct = (n: number) => `${n.toLocaleString('es-PE', { maximumFractionDigits: 1 })}%`;
+export const miles = (n: number) => (Math.abs(n) >= 1000 ? `${(n / 1000).toLocaleString('es-PE', { maximumFractionDigits: 0 })}k` : String(Math.round(n)));
+export const pct = (a: number, b: number) => (b ? (a / b) * 100 : 0);
+export const fmtPct = (n: number) => `${n.toLocaleString('es-PE', { maximumFractionDigits: 1 })}%`;
 
 type FilaMes = {
   mes: number; ventas: number; costo_variable: number; costo_fijo: number; ebitda: number; depreciacion: number;
@@ -28,7 +28,7 @@ function useMetas() {
 }
 
 /** Indicador con meta: valor, referencia y si cumple (icono + texto, nunca solo color). */
-function Kpi({ titulo, valor, detalle, cumple, avance }: { titulo: string; valor: React.ReactNode; detalle?: string; cumple?: boolean | null; avance?: number }) {
+export function Kpi({ titulo, valor, detalle, cumple, avance }: { titulo: string; valor: React.ReactNode; detalle?: string; cumple?: boolean | null; avance?: number }) {
   return (
     <div className="card p-4">
       <div className="flex items-start justify-between gap-2">
@@ -50,7 +50,7 @@ function Kpi({ titulo, valor, detalle, cumple, avance }: { titulo: string; valor
   );
 }
 
-function TooltipSoles({ active, payload, label, extra }: any) {
+export function TooltipSoles({ active, payload, label, extra }: any) {
   if (!active || !payload?.length) return null;
   return (
     <div className="bg-white border border-surface-700 rounded-lg shadow-sm px-3 py-2 text-xs">

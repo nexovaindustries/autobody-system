@@ -101,7 +101,7 @@ server.tool('mover_etapa', 'Inicia, termina o rechaza (control de calidad) una e
     return rpc('mover_etapa', { p_orden_id: o.id, p_etapa: etapa, p_accion: accion, p_responsable_id: null, p_nota: nota ?? null });
   }));
 
-server.tool('registrar_cobro', 'Registra un cobro (deducible, seguro, particular, guardianía…) con su asiento contable',
+server.tool('registrar_cobro', 'Registra un cobro (deducible, seguro, particular, guardianía…). Es control interno: el efectivo entra a la caja de cobranzas de su moneda, sin asiento contable',
   { ot: z.number().int().optional(), concepto: z.enum(['DEDUCIBLE', 'SEGURO', 'PARTICULAR', 'GUARDIANIA', 'ADELANTO', 'OTRO']), medio: z.enum(['EFECTIVO', 'TRANSFERENCIA', 'DEPOSITO', 'TARJETA', 'YAPE_PLIN', 'CHEQUE']), moneda: z.enum(['PEN', 'USD']), monto: z.number().positive(), tipo_cambio: z.number().optional(), pagador: z.string().optional(), banco: z.string().optional() },
   run(async (a) => {
     let orden = null;

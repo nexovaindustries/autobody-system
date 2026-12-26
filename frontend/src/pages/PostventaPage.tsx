@@ -5,6 +5,7 @@ import { toast } from 'react-hot-toast';
 import { Plus, Printer } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { fecha } from '@/lib/db';
+import { useBorrador, AvisoBorrador } from '@/lib/borrador';
 import { Page, PageHeader, Modal, Tabla, Field } from '@/components/ui/kit';
 import clsx from 'clsx';
 
@@ -25,6 +26,8 @@ function NuevaEncuesta({ onClose }: { onClose: () => void }) {
   const [comentario, setComentario] = useState('');
   const [encuestado, setEncuestado] = useState({ nombre: '', cargo: '', empresa: '' });
   const [conformidad, setConformidad] = useState(false);
+  const b = useBorrador('encuesta', { ot, resp, nota, comentario, encuestado, conformidad },
+    v => { setOt(v.ot); setResp(v.resp); setNota(v.nota); setComentario(v.comentario); setEncuestado(v.encuestado); setConformidad(v.conformidad); });
   const { data: orden } = useQuery({
     queryKey: ['orden-pv', ot], enabled: ot.length >= 4,
     queryFn: async () => (await supabase.from('orders').select('id, clienteId, cliente:customers(nombre), vehiculo:vehicles(placa)').eq('numero_ot', Number(ot)).maybeSingle()).data,
@@ -42,11 +45,12 @@ function NuevaEncuesta({ onClose }: { onClose: () => void }) {
       });
       if (error) throw error;
     },
-    onSuccess: () => { toast.success('Encuesta registrada'); qc.invalidateQueries({ queryKey: ['encuestas'] }); onClose(); },
+    onSuccess: () => { b.limpiar(); toast.success('Encuesta registrada'); qc.invalidateQueries({ queryKey: ['encuestas'] }); onClose(); },
     onError: (e: any) => toast.error(e.message),
   });
   return (
     <Modal title="Encuesta de satisfacción (AB-PRO-F-13)" onClose={onClose}>
+      <AvisoBorrador b={b} />
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
         <Field label="O.T."><input className="input font-mono" inputMode="numeric" value={ot} onChange={e => setOt(e.target.value.replace(/\D/g, ''))} /></Field>
         <div className="text-sm self-end min-h-[44px] flex items-center">{orden ? `${(orden as any).vehiculo?.placa} · ${(orden as any).cliente?.nombre}` : ''}</div>

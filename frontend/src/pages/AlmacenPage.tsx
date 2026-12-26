@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
-import { ArrowDownToLine, ArrowUpFromLine, Plus, Search, SlidersHorizontal, Truck } from 'lucide-react';
+import { ArrowDownToLine, AlertTriangle, ArrowUpFromLine, Plus, Search, SlidersHorizontal, Truck } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { rpc, q, dinero, fecha, hoyLima } from '@/lib/db';
+import { rpc, q, dinero, fecha, hoyLima, leerSetting } from '@/lib/db';
+import { useBorrador, AvisoBorrador } from '@/lib/borrador';
 import { Page, PageHeader, Modal, Tabla, Badge, Field, Tabs, Empty } from '@/components/ui/kit';
 import { useAuthStore } from '@/stores/authStore';
 import { puede } from '@autobody/shared';
@@ -25,6 +26,10 @@ function useInventario() {
   });
 }
 
+interface ControlPano { orden_id: string; placa: string; numero_ot: number | null; fecha: string; estado: string; panos: number; lija_permitida: number; lija_entregada: number; exceso: number; barniz_g: number; barniz_min_g: number | null; barniz_max_g: number | null }
+const useCfgPano = () => useQuery({ queryKey: ['cfg-pano'], staleTime: 600_000,
+  queryFn: () => leerSetting<{ lija_por_pano: number; grupo_lija: string; lija_excluir: string[]; barniz_min_g: number; barniz_max_g: number }>('material_pano', { lija_por_pano: 0.25, grupo_lija: 'LIJAS', lija_excluir: [], barniz_min_g: 80, barniz_max_g: 100 }) });
+
 // ───────────── Movimiento (ingreso, salida a una unidad, ajuste) ─────────────
 function MovimientoModal({ tipo, producto, placa, onClose }: { tipo: TipoMov; producto?: Producto; placa?: string; onClose: () => void }) {
   const qc = useQueryClient();
@@ -38,6 +43,7 @@ function MovimientoModal({ tipo, producto, placa, onClose }: { tipo: TipoMov; pr
     part_id: producto?.id ?? '', cantidad: '', costo_unitario: '', placa: placa ?? '', numero_ot: '', presupuesto: '',
     responsable: '', documento: '', nota: '', fecha: hoyLima(), signo: '-' as '+' | '-',
   });
+  const b = useBorrador(`almacen-${tipo}-${producto?.id ?? ''}-${placa ?? ''}`, f, setF);
   const sel = inv.find(p => p.id === f.part_id);
   const opciones = useMemo(() => {
     const b = buscar.trim().toUpperCase();
@@ -57,7 +63,9 @@ function MovimientoModal({ tipo, producto, placa, onClose }: { tipo: TipoMov; pr
       documento: f.documento, nota: f.nota,
     } }),
     onSuccess: () => {
+      b.limpiar();
       toast.success('Movimiento registrado');
+      qc.invalidateQueries({ queryKey: ['control-panos'] });
       qc.invalidateQueries({ queryKey: ['inventario'] });
       qc.invalidateQueries({ queryKey: ['kardex'] });
       qc.invalidateQueries({ queryKey: ['unidades'] });
@@ -67,6 +75,18 @@ function MovimientoModal({ tipo, producto, placa, onClose }: { tipo: TipoMov; pr
     onError: (e: any) => toast.error(e.message),
   });
 
+  // Control por paño: 1 paño = 1/4 de lija. Avisa en rojo, no bloquea la entrega
+  const { data: cfgPano } = useCfgPano();
+  const esLija = tipo === 'SALIDA' && !!sel && sel.grupo === cfgPano?.grupo_lija && !cfgPano?.lija_excluir?.includes(sel.codigo ?? '');
+  const placaListo = f.placa.replace(/[^A-Z0-9]/gi, '').length >= 5 ? f.placa.trim() : '';
+  const { data: controles = [] } = useQuery({
+    queryKey: ['control-panos', placaListo], enabled: esLija && !!placaListo,
+    queryFn: () => rpc<ControlPano[]>('control_panos', { p_placa: placaListo }),
+  });
+  const control = f.numero_ot ? controles.find(c => String(c.numero_ot) === f.numero_ot) : [...controles].sort((x, y) => y.fecha.localeCompare(x.fecha))[0];
+  const lijaTotal = control ? Number(control.lija_entregada) + cantidad : 0;
+  const excede = !!control && cantidad > 0 && lijaTotal > Number(control.lija_permitida) + 1e-9;
+
   const sinStock = tipo === 'SALIDA' && sel && cantidad > Number(sel.stock);
   const listo = f.part_id && cantidad > 0 && !sinStock
     && (tipo !== 'ENTRADA' || f.costo_unitario !== '')
@@ -75,6 +95,7 @@ function MovimientoModal({ tipo, producto, placa, onClose }: { tipo: TipoMov; pr
 
   return (
     <Modal title={titulo} onClose={onClose} ancho="max-w-2xl">
+      <AvisoBorrador b={b} />
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {!producto && (
           <Field label="Buscar producto" className="sm:col-span-2">
@@ -129,6 +150,14 @@ function MovimientoModal({ tipo, producto, placa, onClose }: { tipo: TipoMov; pr
           <input className="input" value={f.nota} onChange={e => setF({ ...f, nota: e.target.value })} />
         </Field>
       </div>
+      {esLija && control && (
+        <p role={excede ? 'alert' : undefined} className={`flex items-start gap-2 text-sm rounded-lg border p-3 mt-3 ${excede ? 'border-red-400 bg-red-50 text-red-700 font-semibold' : 'border-surface-700 text-slate-600'}`}>
+          {excede && <AlertTriangle size={17} className="shrink-0 mt-0.5" />}
+          <span>{excede ? 'Supera la lija permitida. ' : ''}{control.placa} · O.T. {control.numero_ot ?? '—'}: {num(control.panos)} paño(s), corresponden {num(control.lija_permitida)} lija(s).
+            Ya entregadas {num(control.lija_entregada)}{cantidad > 0 && <>, con esta salida serían {num(lijaTotal)}{excede ? ` (${num(lijaTotal - Number(control.lija_permitida))} de más)` : ''}</>}.</span>
+        </p>
+      )}
+      {esLija && placaListo && !control && <p className="text-xs text-slate-500 mt-2">Esta placa no tiene una orden con paños: no se puede controlar la lija.</p>}
       {sinStock && <p className="text-sm text-red-600 mt-2">No hay stock suficiente: quedan {num(sel!.stock, 3)} {sel!.unidad}.</p>}
       {tipo === 'ENTRADA' && <p className="text-xs text-slate-500 mt-2">Las compras con factura se registran en Compras: sus repuestos entran solos al almacén. Use este ingreso para guías, devoluciones o saldos.</p>}
       <div className="flex justify-end gap-2 mt-4">
@@ -195,6 +224,7 @@ function KardexModal({ producto, onClose, onMover }: { producto: Producto; onClo
 function NuevoProducto({ grupos, onClose }: { grupos: string[]; onClose: () => void }) {
   const qc = useQueryClient();
   const [f, setF] = useState({ codigo: '', descripcion: '', unidad: 'Uni', grupo: '', marca: '', stock_minimo: '' });
+  const b = useBorrador('producto', f, setF);
   const m = useMutation({
     mutationFn: async () => {
       const { error } = await supabase.from('parts').insert({
@@ -203,11 +233,12 @@ function NuevoProducto({ grupos, onClose }: { grupos: string[]; onClose: () => v
       });
       if (error) throw new Error(error.code === '23505' ? 'Ya existe un producto con ese código' : error.message);
     },
-    onSuccess: () => { toast.success('Producto creado'); qc.invalidateQueries({ queryKey: ['inventario'] }); qc.invalidateQueries({ queryKey: ['partes'] }); onClose(); },
+    onSuccess: () => { b.limpiar(); toast.success('Producto creado'); qc.invalidateQueries({ queryKey: ['inventario'] }); qc.invalidateQueries({ queryKey: ['partes'] }); onClose(); },
     onError: (e: any) => toast.error(e.message),
   });
   return (
     <Modal title="Nuevo producto" onClose={onClose} ancho="max-w-xl">
+      <AvisoBorrador b={b} />
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <Field label="Código"><input className="input font-mono uppercase" value={f.codigo} onChange={e => setF({ ...f, codigo: e.target.value })} /></Field>
         <Field label="Unidad de medida">
@@ -395,16 +426,56 @@ function PorUnidad({ puedeMover }: { puedeMover: boolean }) {
   );
 }
 
+// ───────────── Material por paño ─────────────
+function PorPano() {
+  const [desde, setDesde] = useState(() => { const d = new Date(Date.now() - 60 * 86400000); return d.toISOString().slice(0, 10); });
+  const [placa, setPlaca] = useState('');
+  const [solo, setSolo] = useState(false);
+  const { data: cfg } = useCfgPano();
+  const { data = [], isLoading, error } = useQuery({ queryKey: ['control-panos', 'lista', desde], queryFn: () => rpc<ControlPano[]>('control_panos', { p_desde: desde || null }) });
+  const limpia = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const filas = data.filter(c => limpia(c.placa).includes(limpia(placa)) && (solo ? Number(c.exceso) > 0 : Number(c.panos) > 0 || Number(c.lija_entregada) > 0));
+  const excedidas = data.filter(c => Number(c.exceso) > 0).length;
+  const barniz = (c: ControlPano) => {
+    const g = Number(c.barniz_g); if (!g || !Number(c.panos)) return null;
+    return g > Number(c.barniz_max_g) ? 'sobre' : g < Number(c.barniz_min_g) ? 'bajo' : 'en rango';
+  };
+  return (
+    <>
+      <div className="flex flex-wrap gap-3 mb-3 items-end">
+        <Field label="Placa"><input className="input w-40 font-mono uppercase" value={placa} onChange={e => setPlaca(e.target.value)} placeholder="ABC-123" /></Field>
+        <Field label="Órdenes desde"><input className="input" type="date" value={desde} onChange={e => setDesde(e.target.value)} /></Field>
+        <label className="flex items-center gap-2 text-sm min-h-[44px]"><input type="checkbox" className="w-5 h-5" checked={solo} onChange={e => setSolo(e.target.checked)} /> Solo las que superan</label>
+        {excedidas > 0 && <p className="text-sm font-semibold text-red-600 flex items-center gap-1 min-h-[44px]"><AlertTriangle size={16} /> {excedidas} unidad(es) superan la lija permitida</p>}
+      </div>
+      <p className="text-xs text-slate-500 mb-3">1 paño = {num(cfg?.lija_por_pano ?? 0.25)} de lija. Barniz: {cfg?.barniz_min_g ?? 80} a {cfg?.barniz_max_g ?? 100} g por paño (referencial). El consumo sale de las salidas de almacén hechas a la placa.</p>
+      {error ? <Empty>{(error as Error).message}</Empty> : isLoading ? <p className="text-sm text-slate-500">Cargando…</p> : (
+        <Tabla filas={filas} clave={c => c.orden_id} vacio="Ninguna orden con paños en el rango"
+          columnas={[
+            { titulo: 'Placa', celda: c => <span className="font-mono font-semibold">{c.placa}</span> },
+            { titulo: 'O.T.', celda: c => <span className="font-mono text-xs">{c.numero_ot ?? '—'}</span> },
+            { titulo: 'Fecha', celda: c => fecha(c.fecha) },
+            { titulo: 'Paños', celda: c => <span className="font-mono">{num(c.panos)}</span>, className: 'text-right' },
+            { titulo: 'Lija permitida', celda: c => <span className="font-mono">{num(c.lija_permitida)}</span>, className: 'text-right' },
+            { titulo: 'Lija entregada', celda: c => <span className={`font-mono ${Number(c.exceso) > 0 ? 'text-red-600 font-bold' : ''}`}>{num(c.lija_entregada)}</span>, className: 'text-right' },
+            { titulo: 'Control', celda: c => Number(c.exceso) > 0 ? <Badge tono="rojo">Supera en {num(c.exceso)}</Badge> : <Badge tono="verde">Dentro</Badge> },
+            { titulo: 'Barniz', celda: c => { const x = barniz(c); return x ? <span className="text-xs font-mono">{num(c.barniz_g, 0)} g · {x}</span> : <span className="text-xs text-slate-400">—</span>; }, className: 'text-right' },
+          ]} />
+      )}
+    </>
+  );
+}
+
 export default function AlmacenPage() {
   const rol = useAuthStore(s => s.user?.role);
-  const [tab, setTab] = useState<'general' | 'unidad'>('general');
+  const [tab, setTab] = useState<'general' | 'unidad' | 'pano'>('general');
   const puedeMover = puede(rol, [...ROLES_MUEVEN]);
   const puedeCatalogo = puede(rol, [...ROLES_CATALOGO]);
   return (
     <Page>
       <PageHeader title="Almacén" subtitle="Stock general con kardex valorizado y consumo por unidad (placa)" />
-      <Tabs value={tab} onChange={setTab} opciones={[{ id: 'general', label: 'Almacén general' }, { id: 'unidad', label: 'Por unidad (placa)' }]} />
-      {tab === 'general' ? <AlmacenGeneral puedeMover={puedeMover} puedeCatalogo={puedeCatalogo} /> : <PorUnidad puedeMover={puedeMover} />}
+      <Tabs value={tab} onChange={setTab} opciones={[{ id: 'general', label: 'Almacén general' }, { id: 'unidad', label: 'Por unidad (placa)' }, { id: 'pano', label: 'Material por paño' }]} />
+      {tab === 'general' ? <AlmacenGeneral puedeMover={puedeMover} puedeCatalogo={puedeCatalogo} /> : tab === 'unidad' ? <PorUnidad puedeMover={puedeMover} /> : <PorPano />}
     </Page>
   );
 }
