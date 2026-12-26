@@ -50,10 +50,11 @@ async function procesar(id: string): Promise<Record<string, unknown>> {
     return { id, estado: 'PENDIENTE', descripcion: 'Falta configurar el certificado digital y la clave SOL' };
   }
   const hace10 = new Date(Date.now() - 10 * 60_000).toISOString();
-  const { data: inv } = await db.from('invoices')
-    .update({ sunat_estado: 'ENVIADO', sunat_enviado_at: new Date().toISOString() })
-    .eq('id', id).eq('estado', 'REGISTRADO').or(`sunat_estado.eq.PENDIENTE,and(sunat_estado.eq.ENVIADO,sunat_enviado_at.lt.${hace10})`)
-    .select('*').maybeSingle();
+  // Sin filtro .or(): PostgREST actualiza, pero no devuelve la fila si el .or() usa la columna que cambia
+  const tomar = () => db.from('invoices').update({ sunat_estado: 'ENVIADO', sunat_enviado_at: new Date().toISOString() }).eq('id', id).eq('estado', 'REGISTRADO');
+  let { data: inv, error: eTomar } = await tomar().eq('sunat_estado', 'PENDIENTE').select('*').maybeSingle();
+  if (!inv && !eTomar) ({ data: inv, error: eTomar } = await tomar().eq('sunat_estado', 'ENVIADO').lt('sunat_enviado_at', hace10).select('*').maybeSingle());
+  if (eTomar) throw new Error(eTomar.message);
   if (!inv) {
     const { data: actual } = await db.from('invoices').select('sunat_estado, sunat_descripcion').eq('id', id).maybeSingle();
     return { id, estado: actual?.sunat_estado ?? 'NO_EXISTE', descripcion: actual?.sunat_descripcion ?? 'No está en cola' };
@@ -139,9 +140,11 @@ async function baja(id: string): Promise<Record<string, unknown>> {
   if (!conf) return { id, baja: 'PENDIENTE', descripcion: 'Falta configurar el certificado digital y la clave SOL' };
   // Toma el turno: evita que la cola y la app la envíen a la vez
   const hace1 = new Date(Date.now() - 60_000).toISOString();
-  const { data: inv } = await db.from('invoices').update({ baja_intento_at: new Date().toISOString() })
-    .eq('id', id).eq('estado', 'REGISTRADO').in('baja_estado', ['PENDIENTE', 'ENVIADA'])
-    .or(`baja_intento_at.is.null,baja_intento_at.lt.${hace1}`).select('*').maybeSingle();
+  const tomar = () => db.from('invoices').update({ baja_intento_at: new Date().toISOString() })
+    .eq('id', id).eq('estado', 'REGISTRADO').in('baja_estado', ['PENDIENTE', 'ENVIADA']);
+  let { data: inv, error: eTomar } = await tomar().is('baja_intento_at', null).select('*').maybeSingle();
+  if (!inv && !eTomar) ({ data: inv, error: eTomar } = await tomar().lt('baja_intento_at', hace1).select('*').maybeSingle());
+  if (eTomar) throw new Error(eTomar.message);
   if (!inv) {
     const { data: a } = await db.from('invoices').select('estado, baja_estado, baja_error').eq('id', id).maybeSingle();
     return { id, baja: a?.baja_estado ?? null, descripcion: a?.baja_error ?? (a?.estado === 'ANULADO' ? 'Anulado' : 'En trámite: consulte de nuevo en un minuto') };
