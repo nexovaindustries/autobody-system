@@ -42,7 +42,8 @@ export function Modal({ title, onClose, children, ancho = 'max-w-2xl' }: { title
             <X size={18} />
           </button>
         </div>
-        <div className="p-5">{children}</div>
+        {/* En celular la barra de navegación queda encima: se deja su alto libre */}
+        <div className="p-5 pb-24 md:pb-5">{children}</div>
       </motion.div>
     </motion.div>
   );

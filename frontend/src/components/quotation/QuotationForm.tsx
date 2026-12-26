@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
-import { Trash2, FileText, Camera, ImagePlus, X, Layers, Plus, AlertTriangle, Maximize2, Minimize2 } from 'lucide-react';
+import { Trash2, Lock, FileText, Camera, ImagePlus, X, Layers, Plus, AlertTriangle, Maximize2, Minimize2 } from 'lucide-react';
 import { InterventionType, INTERVENTION_LABELS } from '@autobody/shared';
 import { api } from '@/lib/api';
 import { supabase } from '@/lib/supabase';
@@ -26,6 +26,7 @@ type TipoCliente = 'SEGURO' | 'RENTING' | 'MINERIA' | 'PARTICULAR';
 
 interface Linea {
   key: string;
+  ref?: string;                   // línea jalada de otra proforma: solo se le cambia el precio
   seccion: Seccion;
   origen?: string;                // zonaId|subcomponenteId de la pieza que la generó
   zonaId?: string; zonaLabel?: string; subcomponenteId?: string; subcomponenteLabel?: string;
@@ -35,6 +36,17 @@ interface Linea {
   costo_unitario?: number | string; costo_alternativo?: number | string; usa_alternativo?: boolean;
   horasHombre?: number | string; panos?: number | string; costoManoObra?: number | string;
 }
+
+/** Proforma de mantenimiento que se jala a otra placa (función plantilla_mantenimiento de la base). */
+export interface PlantillaMantenimiento {
+  origen_proforma_id?: string; origen_anterior?: string;
+  numero: string; moneda: 'PEN' | 'USD'; placa?: string | null; vehiculo?: string | null;
+  lineas: (Omit<Linea, 'key' | 'ref'> & { ref: string })[];
+}
+/** Campo del precio de una línea: el mismo que usa totalLinea. */
+const campoPrecio = (l: Linea): 'costo_unitario' | 'costo_alternativo' | 'costoManoObra' =>
+  l.seccion === 'REPUESTO' ? (l.usa_alternativo ? 'costo_alternativo' : 'costo_unitario')
+    : l.seccion === 'PINTURA' || n(l.horasHombre) > 0 ? 'costo_unitario' : 'costoManoObra';
 
 /** Trabajos que llevan pintura (y por eso paños). */
 const CON_PINTURA = new Set<InterventionType>(['REEMPLAZO', 'MASILLA_Y_PINTURA', 'PINTURA_SOLAMENTE']);
@@ -76,7 +88,12 @@ export const totalLinea = (l: Linea) => {
   }
 };
 
-export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess?: (data: unknown) => void; checkinInicial?: string | null }) {
+const cantidadLinea = (l: Linea) =>
+  l.seccion === 'REPUESTO' ? `${n(l.cantidad) || 1} ${l.medida ?? 'Pza.'}` : l.seccion === 'PINTURA' ? `${n(l.panos)} paño(s)` : n(l.horasHombre) > 0 ? `${n(l.horasHombre)} h` : '';
+
+export default function QuotationForm({ onSuccess, checkinInicial, plantilla }: {
+  onSuccess?: (data: unknown) => void; checkinInicial?: string | null; plantilla?: PlantillaMantenimiento | null;
+}) {
   const queryClient = useQueryClient();
 
   // ─── Configuración ───
@@ -118,7 +135,7 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
   const [contactos, setContactos] = useState<Contacto[]>([]);
   const [siniestro, setSiniestro] = useState('');
   const [severidad, setSeveridad] = useState<'LEVE' | 'MEDIO' | 'FUERTE'>('LEVE');
-  const [moneda, setMoneda] = useState<'PEN' | 'USD'>('PEN');
+  const [moneda, setMoneda] = useState<'PEN' | 'USD'>(plantilla?.moneda ?? 'PEN');
   const [tipoCambio, setTipoCambio] = useState('');
   const [tarifaPano, setTarifaPano] = useState<number | string>(TARIFARIO_DEFECTO.PARTICULAR.pano);
   const [tipoPintura, setTipoPintura] = useState<TipoPintura>('SOLIDO');
@@ -133,6 +150,7 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
   const [notas, setNotas] = useState('');
   const [validez, setValidez] = useState(15);
   const [descCorp, setDescCorp] = useState(false);
+  const [mantenimiento, setMantenimiento] = useState(!!plantilla);
 
   // ─── Piezas del diagrama → líneas ───
   const [activeZone, setActiveZone] = useState<string | null>(null);
@@ -145,22 +163,26 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
     return () => { window.removeEventListener('keydown', esc); document.body.style.overflow = ''; };
   }, [ampliado]);
   const [piezas, setPiezas] = useState<Pieza[]>([]);
-  const [lineas, setLineas] = useState<Linea[]>([]);
+  const lineasPlantilla = useMemo<Linea[]>(() => (plantilla?.lineas ?? []).map(l => {
+    const x: Linea = { ...l, key: l.ref };
+    return n(x[campoPrecio(x)]) ? x : { ...x, [campoPrecio(x)]: '' };
+  }), [plantilla]);
+  const [lineas, setLineas] = useState<Linea[]>(lineasPlantilla);
 
   // Autoguardado: recupera la proforma a medio hacer (las fotos no, por su tamaño)
   const recuperada = useRef(false);
-  const borrador = useBorrador(`proforma-${checkinInicial ?? 'nueva'}`,
+  const borrador = useBorrador(`proforma-${plantilla ? `jalada-${plantilla.origen_proforma_id ?? plantilla.origen_anterior}` : checkinInicial ?? 'nueva'}`,
     { checkinId, numeroOt, cliente, vehiculo, tipoVehiculo, tipoCliente, aseguradora, empresaFlota, contactos, siniestro, severidad, moneda, tipoCambio, tarifaPano, tipoPintura,
-      tarifaHora, origenRep, diasRep, diasMec, diasTrabajo, notas, validez, descCorp, piezas, lineas },
+      tarifaHora, origenRep, diasRep, diasMec, diasTrabajo, notas, validez, descCorp, mantenimiento, piezas, lineas },
     v => {
       recuperada.current = true;
       setCheckinId(v.checkinId); setNumeroOt(v.numeroOt); setCliente(v.cliente); setVehiculo(v.vehiculo); setTipoVehiculo(v.tipoVehiculo); setTipoCliente(v.tipoCliente);
       setAseguradora(v.aseguradora); setEmpresaFlota(v.empresaFlota); setContactos(v.contactos); setSiniestro(v.siniestro); setSeveridad(v.severidad); setMoneda(v.moneda);
       setTipoCambio(v.tipoCambio); setTarifaPano(v.tarifaPano); setTipoPintura(v.tipoPintura); setTarifaHora(v.tarifaHora); setOrigenRep(v.origenRep); setDiasRep(v.diasRep);
-      setDiasMec(v.diasMec); setDiasTrabajo(v.diasTrabajo); setNotas(v.notas); setValidez(v.validez); setDescCorp(v.descCorp); setPiezas(v.piezas); setLineas(v.lineas);
+      setDiasMec(v.diasMec); setDiasTrabajo(v.diasTrabajo); setNotas(v.notas); setValidez(v.validez); setDescCorp(v.descCorp); setMantenimiento(!!v.mantenimiento); setPiezas(v.piezas); setLineas(v.lineas);
     },
     // Con solo lo que se precarga no hay nada que recuperar
-    !lineas.length && !notas && (checkinInicial ? checkinId === checkinInicial : !cliente.nombre && !vehiculo.placa));
+    (plantilla ? JSON.stringify(lineas) === JSON.stringify(lineasPlantilla) : !lineas.length) && !notas && (checkinInicial ? checkinId === checkinInicial : !cliente.nombre && !vehiculo.placa));
 
   // Tarifas y moneda según el tipo de cliente
   // Tarifa del tipo de cliente; si la aseguradora / flota tiene precios propios (Configuración), mandan esos
@@ -168,8 +190,10 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
     const base = tarifario[t] ?? TARIFARIO_DEFECTO[t];
     const pg: any = pagador ? (pagadores as any[]).find(p => p.nombre === pagador) : null;
     const tf = { moneda: pg?.moneda || base.moneda, pano: pg?.tarifa_pano != null ? Number(pg.tarifa_pano) : base.pano, hora: pg?.tarifa_hora != null ? Number(pg.tarifa_hora) : base.hora };
+    // Lo jalado manda en la moneda; la tarifa solo sirve para los adicionales
+    if (plantilla && tf.moneda !== plantilla.moneda) return;
     setMoneda(tf.moneda); setTarifaPano(tf.pano); setTarifaHora(tf.hora);
-    setLineas(prev => prev.map(l =>
+    setLineas(prev => prev.map(l => l.ref ? l :
       l.seccion === 'PINTURA' ? { ...l, costo_unitario: panoCon(tf.pano) }
         : (l.seccion === 'PLANCHADO' || l.seccion === 'MECANICA') && n(l.horasHombre) > 0 ? { ...l, costo_unitario: tf.hora } : l));
   };
@@ -415,7 +439,9 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
       tarifa_pano: n(tarifaPano), tipo_pintura: tipoPintura, descuento_pct: descCorp ? pctCorp : 0, tarifa_hora: n(tarifaHora), valorHora: n(tarifaHora),
       origen_repuestos: origenRep, dias_repuestos: n(diasRep), dias_mecanico: hayMecanica ? n(diasMec) : 0, dias_trabajo: diasTrabajoEf,
       notas: notas || undefined, validezDias: validez,
-      items: lineas.map(l => ({
+      tipo_servicio: mantenimiento ? 'MANTENIMIENTO' : undefined,
+      origen_proforma_id: plantilla?.origen_proforma_id, origen_anterior: plantilla?.origen_anterior,
+      items: lineas.map(l => ({ ref: l.ref,
         seccion: l.seccion, descripcion: l.descripcion.trim(), zonaId: l.zonaId, zonaLabel: l.zonaLabel,
         subcomponenteId: l.subcomponenteId, subcomponenteLabel: l.subcomponenteLabel, tipoIntervencion: l.tipoIntervencion, nivelDanio: l.nivelDanio,
         cantidad: l.seccion === 'REPUESTO' ? n(l.cantidad) || 1 : undefined, medida: l.medida,
@@ -441,6 +467,12 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
         recuperada.current = false;
         if (checkinInicial) usarIngreso(checkinInicial); else aplicarTarifa('PARTICULAR');
       } }} />
+      {plantilla && (
+        <div className="rounded-lg border border-brand-500/30 bg-brand-500/10 px-4 py-3 text-sm text-slate-700">
+          <p className="font-semibold text-brand-700">Mantenimiento jalado de la proforma {plantilla.numero}{plantilla.placa && <> · <span className="font-mono">{plantilla.placa}</span></>}{plantilla.vehiculo && ` ${plantilla.vehiculo}`}</p>
+          <p>Escribe la placa nueva. De las {plantilla.lineas.length} líneas jaladas solo cambia el precio; lo demás se agrega como adicional. La proforma original no se toca.</p>
+        </div>
+      )}
       {/* 1. Ingreso / cliente / vehículo */}
       <div className="card p-4">
         <h3 className="font-semibold text-slate-800 mb-3 text-sm uppercase tracking-wider">1 · Ingreso, cliente y vehículo</h3>
@@ -488,6 +520,10 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
             <select className="select" value={severidad} onChange={e => setSeveridad(e.target.value as any)}>
               {SEVERIDADES.map(s => <option key={s.id} value={s.id}>{s.label} · hasta {severidades[s.id]?.fotos} fotos</option>)}
             </select></label>
+          <label className="block"><span className="label">Servicio</span>
+            <select className="select" value={mantenimiento ? 'M' : ''} disabled={!!plantilla} onChange={e => setMantenimiento(e.target.value === 'M')}>
+              <option value="">Siniestro / reparación</option><option value="M">Mantenimiento</option>
+            </select></label>
         </div>
         <div className="mt-3">
           <span className="label">Tipo de vehículo *</span>
@@ -529,8 +565,8 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
         {numeroOt && <p className="text-xs text-brand-700 mt-2 font-semibold">Presupuesto N° {String(numeroOt).padStart(6, '0')} (O.T. del ingreso)</p>}
       </div>
 
-      {/* 2. Diagrama de daños */}
-      <div className="card p-4">
+      {/* 2. Diagrama de daños (lo jalado ya trae sus líneas) */}
+      {!plantilla && <div className="card p-4">
         <h3 className="font-semibold text-slate-800 mb-3 text-sm uppercase tracking-wider flex items-center gap-2">
           2 · Daños (cada pieza genera sus líneas)
           {piezas.length > 0 && <span className="ml-auto badge bg-brand-500/20 text-brand-700 border border-brand-500/30">{piezas.length} pieza(s)</span>}
@@ -596,28 +632,28 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
             })}
           </div>
         )}
-      </div>
+      </div>}
 
       {/* 3. Secciones AB-OP-F-02 */}
       <div className="card p-4">
         <div className="flex flex-wrap items-end gap-3 mb-4">
-          <h3 className="font-semibold text-slate-800 text-sm uppercase tracking-wider mr-auto">3 · Presupuesto</h3>
+          <h3 className="font-semibold text-slate-800 text-sm uppercase tracking-wider mr-auto">{plantilla ? 2 : 3} · Presupuesto</h3>
           <label className="block"><span className="label">Moneda</span>
-            <select className="select w-28" value={moneda} onChange={e => setMoneda(e.target.value as any)}><option value="PEN">S/.</option><option value="USD">US$</option></select></label>
+            <select className="select w-28" value={moneda} disabled={!!plantilla} onChange={e => setMoneda(e.target.value as any)}><option value="PEN">S/.</option><option value="USD">US$</option></select></label>
           <label className="block"><span className="label">Tarifa paño ({simbolo})</span>
-            <input type="number" step="any" className="input w-24" value={tarifaPano} onChange={e => { setTarifaPano(e.target.value); setLineas(prev => prev.map(l => l.seccion === 'PINTURA' ? { ...l, costo_unitario: panoCon(e.target.value) } : l)); }} /></label>
+            <input type="number" step="any" className="input w-24" value={tarifaPano} onChange={e => { setTarifaPano(e.target.value); setLineas(prev => prev.map(l => l.ref ? l : l.seccion === 'PINTURA' ? { ...l, costo_unitario: panoCon(e.target.value) } : l)); }} /></label>
           <label className="block"><span className="label">Pintura</span>
             <select className="select w-40" value={tipoPintura} onChange={e => {
               const tp = e.target.value as TipoPintura;
               setTipoPintura(tp);
-              setLineas(prev => prev.map(l => l.seccion === 'PINTURA' ? { ...l, costo_unitario: panoCon(tarifaPano, tp) } : l));
+              setLineas(prev => prev.map(l => l.ref ? l : l.seccion === 'PINTURA' ? { ...l, costo_unitario: panoCon(tarifaPano, tp) } : l));
             }}>
               {(Object.keys(NOMBRE_PINTURA) as TipoPintura[]).map(t => <option key={t} value={t}>{NOMBRE_PINTURA[t]}</option>)}
             </select>
             {tipoPintura === 'TRICAPA' && <span className="block text-[11px] text-pink-700 mt-0.5">{simbolo} {tarifaPanoEf.toFixed(2)} por paño</span>}
           </label>
           <label className="block"><span className="label">Tarifa hora ({simbolo})</span>
-            <input type="number" step="any" className="input w-24" value={tarifaHora} onChange={e => { setTarifaHora(e.target.value); setLineas(prev => prev.map(l => (l.seccion === 'PLANCHADO' || l.seccion === 'MECANICA') && n(l.horasHombre) > 0 ? { ...l, costo_unitario: e.target.value } : l)); }} /></label>
+            <input type="number" step="any" className="input w-24" value={tarifaHora} onChange={e => { setTarifaHora(e.target.value); setLineas(prev => prev.map(l => !l.ref && (l.seccion === 'PLANCHADO' || l.seccion === 'MECANICA') && n(l.horasHombre) > 0 ? { ...l, costo_unitario: e.target.value } : l)); }} /></label>
           {moneda === 'USD' && (
             <label className="block"><span className="label">T.C. ref.</span>
               <input type="number" step="any" className="input w-24" value={tipoCambio} onChange={e => setTipoCambio(e.target.value)} placeholder="3.750" /></label>
@@ -628,11 +664,21 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
           <div key={sec.id} className="mb-5">
             <div className="flex items-center justify-between bg-surface-800 rounded-t-lg px-3 py-2 border border-surface-700">
               <p className="text-xs font-bold uppercase tracking-wide text-slate-700">{sec.titulo}</p>
-              <button type="button" onClick={() => agregarLinea(sec.id)} className="text-xs font-semibold text-brand-700 flex items-center gap-1 min-h-[32px]"><Plus size={14} /> Agregar línea</button>
+              <button type="button" onClick={() => agregarLinea(sec.id)} className="text-xs font-semibold text-brand-700 flex items-center gap-1 min-h-[32px]"><Plus size={14} /> {plantilla ? 'Agregar adicional' : 'Agregar línea'}</button>
             </div>
             <div className="border border-t-0 border-surface-700 rounded-b-lg overflow-x-auto">
               {porSeccion(sec.id).length === 0 && <p className="text-xs text-slate-400 p-3">Sin líneas</p>}
-              {porSeccion(sec.id).map(l => (
+              {porSeccion(sec.id).map(l => l.ref ? (
+                <div key={l.key} className="grid grid-cols-12 gap-2 items-center px-3 py-2 border-b border-surface-750 last:border-b-0 min-w-[320px]">
+                  <span className="col-span-7 sm:col-span-6 text-xs text-slate-700">{l.descripcion}
+                    <span className="sm:hidden block text-[11px] text-slate-500">{cantidadLinea(l)}</span></span>
+                  <span className="hidden sm:block col-span-2 text-right text-xs text-slate-500">{cantidadLinea(l)}</span>
+                  <input className={clsx(inputCls, 'col-span-3 sm:col-span-2 text-right')} type="number" step="any" min={0} value={l[campoPrecio(l)] ?? ''} placeholder="0.00"
+                    onChange={e => editarLinea(l.key, { [campoPrecio(l)]: e.target.value })} aria-label={`Precio de ${l.descripcion}`} />
+                  <span className="col-span-2 sm:col-span-1 text-right font-mono text-xs font-semibold text-slate-800">{totalLinea(l).toFixed(2)}</span>
+                  <Lock size={13} className="hidden sm:block col-span-1 justify-self-end mr-2 text-slate-400" aria-label="Línea jalada: solo cambia el precio" />
+                </div>
+              ) : (
                 <div key={l.key} className="grid grid-cols-12 gap-2 items-center px-3 py-2 border-b border-surface-750 last:border-b-0 min-w-[640px]">
                   {sec.id === 'REPUESTO' && (
                     <>
@@ -697,7 +743,7 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
 
       {/* 4. Tiempos */}
       <div className="card p-4">
-        <h3 className="font-semibold text-slate-800 mb-3 text-sm uppercase tracking-wider">4 · Tiempos y entrega</h3>
+        <h3 className="font-semibold text-slate-800 mb-3 text-sm uppercase tracking-wider">{plantilla ? 3 : 4} · Tiempos y entrega</h3>
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 items-end">
           <label className="block"><span className="label">Repuestos</span>
             <select className="select" value={origenRep} onChange={e => cambiarOrigenRep(e.target.value as any)}>
@@ -732,7 +778,7 @@ export default function QuotationForm({ onSuccess, checkinInicial }: { onSuccess
 
       {/* 5. Fotos */}
       <div className="card p-4">
-        <h3 className="font-semibold text-slate-800 mb-1 text-sm uppercase tracking-wider">5 · Fotos <span className="badge bg-surface-700 text-slate-600 ml-2">{fotos.length}/{maxFotos}</span></h3>
+        <h3 className="font-semibold text-slate-800 mb-1 text-sm uppercase tracking-wider">{plantilla ? 4 : 5} · Fotos <span className="badge bg-surface-700 text-slate-600 ml-2">{fotos.length}/{maxFotos}</span></h3>
         <p className="text-xs text-slate-500 mb-3">Límite según severidad ({severidad.toLowerCase()}). Se reducen en la tablet antes de subir.
           {fotos.length > 0 && <> Total {formatoKB(fotos.reduce((a, f) => a + f.blob.size, 0))}.</>}</p>
         <div className="flex flex-wrap gap-2 mb-3">

@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, Printer, CheckCircle, Clock, Search, History } from 'lucide-react';
+import { Plus, Printer, CheckCircle, Clock, Search, History, CopyPlus } from 'lucide-react';
 import { api } from '@/lib/api';
-import QuotationForm from '@/components/quotation/QuotationForm';
+import { supabase } from '@/lib/supabase';
+import QuotationForm, { PlantillaMantenimiento } from '@/components/quotation/QuotationForm';
 import PrintQuotation from '@/components/quotation/PrintQuotation';
 import HistorialAnterior from '@/components/historial/HistorialAnterior';
 import { simboloMoneda } from '@/lib/moneda';
@@ -20,6 +21,7 @@ export default function QuotationsPage() {
   // ?checkin=<id> abre el formulario precargado desde un ingreso (Recepción)
   const checkinParam = new URLSearchParams(window.location.hash.split('?')[1] || '').get('checkin');
   const [showForm, setShowForm] = useState(!!checkinParam);
+  const [plantilla, setPlantilla] = useState<PlantillaMantenimiento | null>(null);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [printQuotation, setPrintQuotation] = useState<any>(null);
@@ -78,20 +80,28 @@ export default function QuotationsPage() {
     }
   };
 
+  // Mantenimiento: abre una proforma nueva con las líneas de otra (nueva o del sistema anterior)
+  const jalar = async (origen: { p_proforma?: string; p_anterior?: string }) => {
+    const { data: p, error } = await supabase.rpc('plantilla_mantenimiento', origen);
+    if (error) { toast.error(error.message); return; }
+    setPlantilla(p as PlantillaMantenimiento); setHistorial(false); setShowForm(true);
+  };
+  const cerrarForm = () => { setShowForm(false); setPlantilla(null); };
+
   if (showForm) {
     return (
       <div className="p-4 md:p-6">
         <div className="flex items-center gap-3 md:gap-4 mb-4 md:mb-6">
-          <button onClick={() => setShowForm(false)} className="btn-secondary gap-2">
+          <button onClick={cerrarForm} className="btn-secondary gap-2">
             ← <span className="hidden sm:inline">Volver</span>
           </button>
           <div>
-            <h1 className="text-xl font-bold text-slate-800">Nueva Proforma</h1>
-            <p className="text-slate-500 text-sm">Selecciona zonas y configura los precios</p>
+            <h1 className="text-xl font-bold text-slate-800">{plantilla ? 'Mantenimiento a otra placa' : 'Nueva Proforma'}</h1>
+            <p className="text-slate-500 text-sm">{plantilla ? 'Cambia los precios y agrega adicionales' : 'Selecciona zonas y configura los precios'}</p>
           </div>
         </div>
-        <QuotationForm checkinInicial={checkinParam} onSuccess={(newQ: any) => { 
-          setShowForm(false); 
+        <QuotationForm checkinInicial={plantilla ? null : checkinParam} plantilla={plantilla} onSuccess={(newQ: any) => {
+          cerrarForm();
           refetch(); 
           if (newQ && newQ.id) {
             // Se vuelve a leer para traer las fotos recién subidas (con enlace temporal)
@@ -121,7 +131,7 @@ export default function QuotationsPage() {
             </button>
           )}
         </div>
-        {historial && <HistorialAnterior onClose={() => setHistorial(false)} />}
+        {historial && <HistorialAnterior onClose={() => setHistorial(false)} onJalar={comercial ? n => jalar({ p_anterior: n }) : undefined} />}
       </div>
 
       <div className="flex gap-3 mb-4">
@@ -163,9 +173,9 @@ export default function QuotationsPage() {
                 </span>
               </div>
             </div>
-            <div className="flex items-center justify-between gap-2 mt-3 pt-3 border-t border-surface-750">
-              <span className="text-xs text-slate-500">{q.aseguradora} · {format(new Date(q.createdAt), 'dd/MM/yy', { locale: es })}</span>
-              <div className="flex gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 mt-3 pt-3 border-t border-surface-750">
+              <span className="text-xs text-slate-500">{q.tipo_servicio === 'MANTENIMIENTO' ? 'Mantenimiento · ' : ''}{q.aseguradora} · {format(new Date(q.createdAt), 'dd/MM/yy', { locale: es })}</span>
+              <div className="flex flex-wrap gap-2">
                 {!q.aprobada && comercial && (
                   <button
                     onClick={() => {
@@ -175,6 +185,11 @@ export default function QuotationsPage() {
                     className="btn-secondary px-3 text-green-700 gap-1.5 text-sm"
                   >
                     <CheckCircle size={16} /> Aprobar
+                  </button>
+                )}
+                {q.tipo_servicio === 'MANTENIMIENTO' && comercial && (
+                  <button onClick={() => jalar({ p_proforma: q.id })} className="btn-secondary px-3 text-brand-700 gap-1.5 text-sm" title="Jalar este mantenimiento a otra placa">
+                    <CopyPlus size={16} /> Jalar
                   </button>
                 )}
                 <button onClick={() => handlePrint(q.id)} className="btn-secondary px-3 gap-1.5 text-sm">
@@ -231,7 +246,7 @@ export default function QuotationsPage() {
                     <span className="font-mono">{q.vehiculo.placa}</span>
                     <span className="text-slate-500 text-xs ml-2">{q.vehiculo.marca} {q.vehiculo.modelo}</span>
                   </td>
-                  <td className="px-4 py-3 text-slate-500 text-xs">{q.aseguradora}</td>
+                  <td className="px-4 py-3 text-slate-500 text-xs">{q.aseguradora}{(q as any).tipo_servicio === 'MANTENIMIENTO' && <span className="block text-brand-700 font-semibold">Mantenimiento</span>}</td>
                   <td className="px-4 py-3 text-right font-mono font-semibold text-slate-800">
                     {simboloMoneda(q.moneda)} {Number(q.total).toFixed(2)}
                   </td>
@@ -262,6 +277,16 @@ export default function QuotationsPage() {
                           title="Aprobar y Crear Orden"
                         >
                           <CheckCircle size={15} />
+                        </button>
+                      )}
+                      {(q as any).tipo_servicio === 'MANTENIMIENTO' && comercial && (
+                        <button
+                          onClick={() => jalar({ p_proforma: q.id })}
+                          className="btn-ghost p-2 rounded-lg text-brand-600 hover:text-brand-700 hover:bg-surface-800"
+                          title="Jalar este mantenimiento a otra placa"
+                          aria-label="Jalar a otra placa"
+                        >
+                          <CopyPlus size={15} />
                         </button>
                       )}
                       <button
