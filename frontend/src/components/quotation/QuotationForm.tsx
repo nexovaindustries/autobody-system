@@ -41,7 +41,7 @@ interface Linea {
 /** Proforma de mantenimiento que se jala a otra placa (función plantilla_mantenimiento de la base). */
 export interface PlantillaMantenimiento {
   origen_proforma_id?: string; origen_anterior?: string;
-  numero: string; moneda: 'PEN' | 'USD'; placa?: string | null; vehiculo?: string | null;
+  numero: string; moneda: 'PEN' | 'USD'; placa?: string | null; vehiculo?: string | null; base?: number | null;
   lineas: (Omit<Linea, 'key' | 'ref'> & { ref: string })[];
 }
 /** Campo del precio de una línea: el mismo que usa totalLinea. */
@@ -168,6 +168,7 @@ export default function QuotationForm({ onSuccess, checkinInicial, plantilla }: 
     const x: Linea = { ...l, key: l.ref };
     return n(x[campoPrecio(x)]) ? x : { ...x, [campoPrecio(x)]: '' };
   }), [plantilla]);
+  const sumaPlantilla = redondear2(lineasPlantilla.reduce((a, l) => a + totalLinea(l), 0));
   const [lineas, setLineas] = useState<Linea[]>(lineasPlantilla);
 
   // Autoguardado: recupera la proforma a medio hacer (las fotos no, por su tamaño)
@@ -473,6 +474,9 @@ export default function QuotationForm({ onSuccess, checkinInicial, plantilla }: 
         <div className="rounded-lg border border-brand-500/30 bg-brand-500/10 px-4 py-3 text-sm text-slate-700">
           <p className="font-semibold text-brand-700">Mantenimiento jalado de la proforma {plantilla.numero}{plantilla.placa && <> · <span className="font-mono">{plantilla.placa}</span></>}{plantilla.vehiculo && ` ${plantilla.vehiculo}`}</p>
           <p>Escribe la placa nueva. De las {plantilla.lineas.length} líneas jaladas solo cambia el precio (y el kilometraje, en las que lo llevan); lo demás se agrega como adicional. La proforma original no se toca.</p>
+          {plantilla.base != null && Math.abs(sumaPlantilla - n(plantilla.base)) > 0.05 && (
+            <p className="flex items-start gap-2 mt-2 text-amber-800"><AlertTriangle size={15} className="mt-0.5 shrink-0" /> Revisa los precios: las líneas suman {simboloMoneda(plantilla.moneda)} {sumaPlantilla.toFixed(2)}, pero la original se cobró en {simboloMoneda(plantilla.moneda)} {n(plantilla.base).toFixed(2)} (sin IGV).</p>
+          )}
         </div>
       )}
       {/* 1. Ingreso / cliente / vehículo */}
