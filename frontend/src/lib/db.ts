@@ -1,8 +1,9 @@
 import { supabase } from './supabase';
+import { leerPaquete, Paquete } from './offline/paquete';
 
 /** Mensaje legible de un error de Supabase/Postgres. */
 export const mensajeError = (e: any): string =>
-  String(e?.message || e?.error_description || e || 'Error').replace(/^.*?ERROR:\s*/, '').replace(/^P0001:\s*/, '');
+  String(e?.message || e?.error_description || e || 'Error').replace(/^.*?ERROR:\s*/, '').replace(/^P0001:\s*/, '').replace(/^\w*Error:\s*/, '');
 
 /** Llama a una función de la base (RPC) y lanza un Error con mensaje legible si falla. */
 export async function rpc<T = any>(fn: string, args?: Record<string, unknown>): Promise<T> {
@@ -18,9 +19,25 @@ export async function q<T = any>(promesa: PromiseLike<{ data: any; error: any }>
   return data as T;
 }
 
+/** Los que incluye paquete_sin_internet(): si ahí no están, es que el taller no los configuró. */
+const AJUSTES_EN_PAQUETE = ['tarifario', 'severidades', 'tiempos', 'baremo_hh', 'empresa'];
+
 export async function leerSetting<T = any>(key: string, porDefecto: T): Promise<T> {
-  const { data } = await supabase.from('settings').select('value').eq('key', key).maybeSingle();
-  return (data?.value as T) ?? porDefecto;
+  const { data, error } = await supabase.from('settings').select('value').eq('key', key).maybeSingle();
+  if (!error) return (data?.value as T) ?? porDefecto;
+  const p = await leerPaquete();
+  if (p && AJUSTES_EN_PAQUETE.includes(key)) return (p.ajustes[key] as T) ?? porDefecto;
+  // No se devuelven los valores por defecto como si fueran los del taller
+  throw new Error(mensajeError(error));
+}
+
+/** Lee de la base; si no hay conexión ni copia de esa consulta, usa el paquete guardado en el equipo. */
+export async function leerOPaquete<T>(consulta: PromiseLike<{ data: any; error: any }>, delPaquete: (p: Paquete) => T): Promise<T> {
+  const { data, error } = await consulta;
+  if (!error) return data as T;
+  const p = await leerPaquete();
+  if (!p) throw new Error(mensajeError(error));
+  return delPaquete(p);
 }
 
 export async function guardarSetting(key: string, value: unknown) {

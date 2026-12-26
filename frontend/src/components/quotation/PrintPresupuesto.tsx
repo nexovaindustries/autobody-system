@@ -61,6 +61,7 @@ export default function PrintPresupuesto({ q }: { q: any }) {
       </table>
 
       <p className="text-center text-base font-black mb-2">PRESUPUESTO N° {numero}</p>
+      {String(q.numero).startsWith('PROV-') && <p className="text-center text-[10px] -mt-1 mb-2">{q.numero_ot ? `Código ${q.numero}. ` : ''}Número provisional: el definitivo se asigna al registrarse en el sistema.</p>}
 
       <table className="w-full border-collapse mb-3">
         <tbody>

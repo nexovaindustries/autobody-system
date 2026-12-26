@@ -8,6 +8,9 @@ import { supabase } from '@/lib/supabase';
 import { rpc, fechaHora } from '@/lib/db';
 import { Modal, Tabs, Badge } from '@/components/ui/kit';
 import { useAuthStore } from '@/stores/authStore';
+import { enviar, useCola, Pendiente } from '@/lib/offline/cola';
+import { enLinea } from '@/lib/offline/red';
+import { leerPaquete } from '@/lib/offline/paquete';
 import { useBorrador, AvisoBorrador } from '@/lib/borrador';
 import clsx from 'clsx';
 
@@ -32,6 +35,18 @@ export const ETAPAS: { id: string; label: string }[] = [
 const etiquetaEtapa = (id: string) => ETAPAS.find(e => e.id === id)?.label ?? id;
 const dias = (a: string | Date, b: string | Date = new Date()) => Math.max(0, Math.floor((new Date(b).getTime() - new Date(a).getTime()) / 86400000));
 
+const ultimaMarca = (l: any[]) => l.reduce((m, e) => [e.created_at, e.fin].reduce((x, f) => (f && Date.parse(f) > x ? Date.parse(f) : x), m), 0);
+/** Etapas guardadas más lo que se movió en este equipo y aún no se envía. */
+function conPendientes(etapas: any[], pendientes: Pendiente[]) {
+  let l = etapas.map(e => ({ ...e }));
+  for (const p of pendientes) {
+    const cuando = new Date(p.creado).toISOString();
+    l = l.map(e => e.estado === 'EN_CURSO' ? { ...e, estado: p.payload.accion === 'RECHAZAR' ? 'RECHAZADA' : 'TERMINADA', fin: cuando, sinEnviar: true } : e);
+    if (p.payload.accion === 'INICIAR') l.push({ id: p.id, etapa: p.payload.etapa, estado: 'EN_CURSO', inicio: cuando, created_at: cuando, responsable_id: p.payload.responsable_id, nota: p.payload.nota, sinEnviar: true });
+  }
+  return l;
+}
+
 function Produccion({ order }: { order: any }) {
   const qc = useQueryClient();
   const rol = useAuthStore(s => s.user?.role);
@@ -40,16 +55,28 @@ function Produccion({ order }: { order: any }) {
   const [resp, setResp] = useState('');
   const [nota, setNota] = useState('');
   useBorrador(`etapa-${order.id}`, nota, setNota);
-  const { data: etapas = [] } = useQuery({
+  const { data: guardadas = [] } = useQuery({
     queryKey: ['etapas', order.id],
-    queryFn: async () => (await supabase.from('order_stages').select('*').eq('orden_id', order.id).order('created_at')).data ?? [],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('order_stages').select('*').eq('orden_id', order.id).order('created_at');
+      if (enLinea() && !error) return data ?? [];
+      // Sin internet: la más reciente entre la consulta guardada y el paquete del equipo
+      const g = (await leerPaquete())?.etapas[order.id] ?? [];
+      return ultimaMarca(g) > ultimaMarca(data ?? []) ? g : data ?? [];
+    },
   });
-  const { data: tecnicos = [] } = useQuery({ queryKey: ['tecnicos-planta'], queryFn: () => rpc<any[]>('tecnicos_planta') });
+  const todas = useCola(s => s.pendientes);
+  const pendientes = todas.filter(p => p.tipo === 'ETAPA' && p.payload.orden_id === order.id && !p.resultado);
+  const etapas = conPendientes(guardadas as any[], pendientes.filter(p => p.estado === 'PENDIENTE'));
+  const { data: tecnicos = [] } = useQuery({ queryKey: ['tecnicos-planta'], queryFn: () => rpc<any[]>('tecnicos_planta').catch(async e => {
+    const p = await leerPaquete(); if (!p) throw e; return p.tecnicos; }) });
   const nombre = (id?: string) => (tecnicos as any[]).find(t => t.id === id)?.nombres ?? '—';
   const mover = useMutation({
-    mutationFn: (v: { etapa: string; accion: string }) => rpc('mover_etapa', { p_orden_id: order.id, p_etapa: v.etapa, p_accion: v.accion, p_responsable_id: resp || null, p_nota: nota || null }),
-    onSuccess: () => { toast.success('Producción actualizada'); setNota(''); qc.invalidateQueries({ queryKey: ['etapas', order.id] }); qc.invalidateQueries({ queryKey: ['orders'] }); },
-    onError: (e: any) => toast.error(e.message),
+    // `esperado`: la etapa que se ve en pantalla; si otra persona la cambió, no se pisa su avance
+    mutationFn: (v: { etapa: string; accion: string }) => enviar('ETAPA', `${order.vehiculo?.placa ?? order.codigoSeguimiento} · ${v.accion === 'INICIAR' ? 'iniciar' : v.accion === 'TERMINAR' ? 'terminar' : 'rechazar'} ${etiquetaEtapa(v.etapa).replace(/^\d · /, '').toLowerCase()}`,
+      { orden_id: order.id, etapa: v.etapa, accion: v.accion, responsable_id: resp || null, nota: nota || null, esperado: enCurso?.etapa ?? null }),
+    onSuccess: r => { if (r.enviado) toast.success('Producción actualizada'); else toast.success('Guardado en este equipo. Se enviará al volver internet'); setNota(''); qc.invalidateQueries({ queryKey: ['etapas', order.id] }); qc.invalidateQueries({ queryKey: ['orders'] }); },
+    onError: (e: any) => { toast.error(e.message); qc.invalidateQueries({ queryKey: ['etapas', order.id] }); },
   });
   const enCurso = (etapas as any[]).find(e => e.estado === 'EN_CURSO');
   const primera = (etapas as any[]).find(e => e.inicio);
@@ -66,12 +93,14 @@ function Produccion({ order }: { order: any }) {
       </div>
 
       <div className="flex flex-col gap-1.5 mb-4">
+        {pendientes.some(p => p.estado !== 'PENDIENTE') && <p className="text-sm text-red-700">Hay un cambio de esta orden que no se pudo enviar. Revísalo en el aviso de arriba de la pantalla.</p>}
         {(etapas as any[]).length === 0 && <p className="text-sm text-slate-500">Aún no inicia producción.</p>}
         {(etapas as any[]).map(e => (
           <div key={e.id} className="flex items-center gap-2 text-sm border border-surface-750 rounded-lg px-3 py-2">
             <span className="flex-1 font-medium">{etiquetaEtapa(e.etapa)}</span>
             <span className="text-[11px] text-slate-500 hidden sm:block">{nombre(e.responsable_id)}</span>
             <span className="text-[11px] text-slate-500">{e.inicio ? fechaHora(e.inicio) : 'pendiente'}{e.fin ? ` → ${fechaHora(e.fin)}` : ''}</span>
+            {e.sinEnviar && <Badge tono="ambar">sin enviar</Badge>}
             <Badge tono={e.estado === 'TERMINADA' ? 'verde' : e.estado === 'EN_CURSO' ? 'azul' : e.estado === 'RECHAZADA' ? 'rojo' : 'gris'}>{e.estado.replace('_', ' ').toLowerCase()}</Badge>
           </div>
         ))}

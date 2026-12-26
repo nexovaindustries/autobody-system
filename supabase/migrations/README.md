@@ -33,6 +33,9 @@ Aplicadas (registro de Supabase, `supabase_migrations`):
 | 20261226 | erp_f15_cajas | `20261223_erp_f15_cajas.sql`: cajas de cobranzas soles y dólares (internas, sin asiento) y caja chica (con asiento), transferencias, rendiciones, arqueos; Libro caja y bancos. **`registrar_cobro` deja de generar asiento** |
 | 20261226 | erp_f16_libros_daot | `20261223_erp_f16_libros_daot.sql`: asientos de caja chica (`cuentas_contables.caja_chica` y `por_rendir`), `guardar_asiento`, `diario_simplificado`, PLE 5.2 y 5.4, `daot_resumen`, `daot_detalle` |
 | 20261226 | erp_f17_material_pano | `20261223_erp_f17_material_pano.sql`: `control_panos` y ajuste `material_pano` (lija por paño) |
+| 20261226 | erp_f18_mantenimiento | `20261226_erp_f18_mantenimiento.sql`: `quotations.tipo_servicio`, `origen_proforma_id`, `origen_anterior`, `quotation_items.adicional`; `plantilla_mantenimiento` y `crear_proforma` (jalar un mantenimiento a otra placa: de lo jalado solo cambia el precio y el kilometraje del detalle). |
+| 20261226 | erp_f18b_mantenimiento_globales | `20261226_erp_f18b_mantenimiento_globales.sql`: `plantilla_mantenimiento` suma la mano de obra que el sistema anterior cobraba como monto global por sección y devuelve la base original |
+| 20261226 | erp_f19_sin_internet | `20261226_erp_f19_sin_internet.sql`: `sincronizar()` registra una sola vez lo hecho sin internet y detecta cambios de otra persona; `paquete_sin_internet()` entrega lo mínimo para trabajar sin conexión. |
 
 F13 a F17 se aplicaron el 26 de diciembre de 2026, junto con la Edge Function `sunat` (versión 15) y el frontend de la misma versión.
 

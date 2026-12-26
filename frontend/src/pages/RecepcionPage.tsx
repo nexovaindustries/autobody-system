@@ -5,8 +5,9 @@ import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 import { Plus, FileText, Printer, BarChart3 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { rpc, fechaHora, TIPOS_CLIENTE, SEVERIDADES } from '@/lib/db';
+import { rpc, leerOPaquete, fechaHora, TIPOS_CLIENTE, SEVERIDADES } from '@/lib/db';
 import { useBorrador, AvisoBorrador } from '@/lib/borrador';
+import { enviar, useCola, archivosLocales, Archivo } from '@/lib/offline/cola';
 import { Page, PageHeader, Modal, Tabla, Badge, SelectorMes, rangoMes } from '@/components/ui/kit';
 import FirmaPad, { FirmaPadRef } from '@/components/ui/FirmaPad';
 import { TIPOS_VEHICULO } from '@/components/vehicle/vehicleZonesConfig';
@@ -65,38 +66,38 @@ function NuevoIngreso({ onClose, onCreado }: { onClose: () => void; onCreado: (r
 
   const { data: pagadores = [] } = useQuery({
     queryKey: ['pagadores'],
-    queryFn: async () => (await supabase.from('pagadores').select('id, nombre, tipo').eq('activo', true).order('nombre')).data ?? [],
+    queryFn: () => leerOPaquete<any[]>(supabase.from('pagadores').select('id, nombre, tipo, moneda, tarifa_pano, tarifa_hora').eq('activo', true).order('nombre'), p => p.pagadores),
   });
 
-  const subirFirma = async (pad: FirmaPadRef | null, carpeta: string, nombre: string) => {
-    if (!pad || pad.vacia()) return null;
-    const blob = await pad.aBlob();
-    if (!blob) return null;
-    const path = `${carpeta}/${nombre}.png`;
-    const { error } = await supabase.storage.from('firmas').upload(path, blob, { contentType: 'image/png' });
-    if (error) throw new Error('No se pudo guardar la firma: ' + error.message);
-    return path;
+  const firma = async (pad: FirmaPadRef | null, nombre: string): Promise<Archivo[]> => {
+    const blob = pad && !pad.vacia() ? await pad.aBlob() : null;
+    return blob ? [{ nombre, tipo: 'image/png', blob }] : [];
   };
 
   const mutation = useMutation({
     mutationFn: async () => {
       if (!vehiculo.placa) throw new Error('Falta la placa');
       if (!cliente.nombre) throw new Error('Falta el nombre del cliente / propietario');
-      const carpeta = crypto.randomUUID();
-      const [fr, fc] = await Promise.all([subirFirma(firmaRecep.current, carpeta, 'recepcionista'), subirFirma(firmaCli.current, carpeta, 'cliente')]);
+      const firmas = [...await firma(firmaRecep.current, 'recepcionista'), ...await firma(firmaCli.current, 'cliente')];
       const items = Object.entries(INVENTARIO).flatMap(([grupo, lista]) => lista.map(item => {
         const v = inv[`${grupo}|${item}`];
         return { grupo, item, presente: v?.presente ?? null, cantidad: v?.cantidad || null };
       })).filter(i => i.presente !== null || i.cantidad);
-      return rpc('registrar_checkin', {
-        p: {
-          cliente, vehiculo, tipo_cliente: tipoCliente, aseguradora: tipoCliente === 'PARTICULAR' ? 'Particular' : aseguradora,
-          empresa_flota: empresaFlota, contacto: guardarContactos(contactos), severidad, tipo_servicio: servicio, combustible, autoriza_traslado: traslado,
-          observaciones: obs, items, firma_recepcionista_path: fr, firma_cliente_path: fc,
-        },
-      });
+      const p = {
+        cliente, vehiculo, tipo_cliente: tipoCliente, aseguradora: tipoCliente === 'PARTICULAR' ? 'Particular' : aseguradora,
+        empresa_flota: empresaFlota, contacto: guardarContactos(contactos), severidad, tipo_servicio: servicio, combustible, autoriza_traslado: traslado,
+        observaciones: obs, items,
+      };
+      // Con internet se registra al momento; sin internet queda guardado en el equipo con un número provisional
+      return enviar('INGRESO', `${vehiculo.placa} · ${cliente.nombre}`, p, firmas,
+        prov => ({ ...p, numero_ot: prov, fecha: new Date().toISOString(), kilometraje: vehiculo.kilometraje || null }));
     },
-    onSuccess: (r: any) => { b.limpiar(); toast.success(`Ingreso registrado: O.T. ${r.numero_ot}`); onCreado(r); },
+    onSuccess: r => {
+      b.limpiar();
+      if (r.enviado) toast.success(`Ingreso registrado: O.T. ${r.resultado.numero_ot}`);
+      else toast.success(`Ingreso guardado en este equipo como ${r.provisional}. La O.T. se asigna al volver internet`, { duration: 7000 });
+      onCreado(r);
+    },
     onError: (e: any) => toast.error(e.message),
   });
 
@@ -202,6 +203,10 @@ function PrintCheckin({ ck, onListo }: { ck: any; onListo: () => void }) {
   const [firmas, setFirmas] = useState<{ r?: string; c?: string }>({});
   useEffect(() => {
     (async () => {
+      if (ck.pendiente) {
+        const l = await archivosLocales(ck.pendiente);
+        setFirmas({ r: l.find(x => x.nombre === 'recepcionista')?.url, c: l.find(x => x.nombre === 'cliente')?.url });
+      }
       const paths = [ck.firma_recepcionista_path, ck.firma_cliente_path].filter(Boolean);
       if (paths.length) {
         const { data } = await supabase.storage.from('firmas').createSignedUrls(paths, 600);
@@ -219,7 +224,7 @@ function PrintCheckin({ ck, onListo }: { ck: any; onListo: () => void }) {
     <div className="print-only hidden print:block w-full max-w-[800px] mx-auto p-6 text-black bg-white text-[11px]">
       <div className="flex justify-between border-b-2 border-black pb-2 mb-2">
         <p className="font-black text-lg">AUTO<span className="text-sky-600">BODY</span></p>
-        <p className="font-black text-base">RECEPCIÓN DE VEHÍCULO · O.T. {ck.numero_ot}</p>
+        <p className="font-black text-base">RECEPCIÓN DE VEHÍCULO · {ck.pendiente ? <>N° provisional {ck.numero_ot}</> : <>O.T. {ck.numero_ot}</>}</p>
         <p className="text-right">AB-OP-F-01<br />{fechaHora(ck.fecha)}</p>
       </div>
       <table className="w-full border-collapse mb-2"><tbody>
@@ -260,7 +265,7 @@ export default function RecepcionPage() {
   const rol = useAuthStore(s => s.user?.role);
   const recepcion = puede(rol, ['RECEPCIONISTA', 'VENTAS']);
 
-  const { data: filas = [], isLoading } = useQuery({
+  const { data: filas = [], isLoading, isError } = useQuery({
     queryKey: ['ingresos', anio, mes],
     queryFn: async () => {
       const [ini, fin] = rangoMes(anio, mes);
@@ -271,6 +276,10 @@ export default function RecepcionPage() {
       return data ?? [];
     },
   });
+
+  const pendientes = useCola(s => s.pendientes);
+  const sinEnviar = pendientes.filter(p => p.tipo === 'INGRESO');
+  const proformaDe = new Set(pendientes.map(p => p.payload.checkin_op).filter(Boolean));
 
   const salida = useMutation({
     mutationFn: ({ id, indicador }: { id: string; indicador: string }) => rpc('marcar_salida', { p_checkin_id: id, p_indicador: indicador }),
@@ -307,11 +316,26 @@ export default function RecepcionPage() {
         </div>
       )}
 
+      {sinEnviar.length > 0 && (
+        <div className="card p-4 mb-4 border-amber-300">
+          <p className="label">Sin enviar ({sinEnviar.length})</p>
+          {sinEnviar.map(p => (
+            <div key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5 text-sm">
+              <span className="font-mono font-semibold text-amber-800">{p.provisional}</span>
+              <span className="flex-1 min-w-[160px]">{p.titulo}</span>
+              <span className="text-xs text-slate-500">{fechaHora(new Date(p.creado).toISOString())}</span>
+              {recepcion && !proformaDe.has(p.id) && <button className="btn-secondary px-2 text-xs gap-1" onClick={() => navigate(`/app/cotizaciones?checkin=op:${p.id}`)}><FileText size={14} /> Proforma</button>}
+              <button className="btn-secondary px-2 text-xs gap-1" onClick={() => setImprimir({ ...p.vista, pendiente: p.id })}><Printer size={14} /> Imprimir</button>
+            </div>
+          ))}
+        </div>
+      )}
+
       {isLoading ? <div className="card h-32 animate-pulse" /> : (
         <Tabla
           filas={filas as any[]}
           clave={(f: any) => f.id}
-          vacio="Sin ingresos en este mes"
+          vacio={isError ? 'No se pudo cargar la lista. Se mostrará al volver internet.' : 'Sin ingresos en este mes'}
           columnas={[
             { titulo: 'O.T.', celda: (f: any) => <span className="font-mono font-bold text-brand-700">{f.numero_ot}</span> },
             { titulo: 'Ingreso', celda: (f: any) => <span className="text-xs">{fechaHora(f.fecha)}</span> },

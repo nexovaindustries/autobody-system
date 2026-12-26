@@ -6,12 +6,15 @@ import { KeyRound } from 'lucide-react';
 import { useAuthStore } from '@/stores/authStore';
 import { supabase } from '@/lib/supabase';
 import Sidebar, { MobileHeader, BottomNav } from '@/components/ui/Sidebar';
-import { OfflineBanner } from '@/components/ui/Pwa';
+import { BannerConexion, useVigilante } from '@/components/ui/SinInternet';
+import { fijarUsuario, enLinea } from '@/lib/offline/red';
 
 export default function AppLayout() {
   const { isAuthenticated, user, setUser, logout } = useAuthStore();
   const [verificando, setVerificando] = useState(true);
+  const [sinDatos, setSinDatos] = useState(false);
   const location = useLocation();
+  useVigilante();
 
   // La sesión real es la de Supabase Auth: si no hay (expiró, se cerró, o quedó
   // un token del sistema anterior), se vuelve al login. Si hay, se carga el perfil.
@@ -24,12 +27,15 @@ export default function AppLayout() {
         if (activo) { logout(); setVerificando(false); }
         return;
       }
+      fijarUsuario(uid);
       if (!user) {
-        const { data: perfil } = await supabase
+        const { data: perfil, error } = await supabase
           .from('users')
           .select('id, name, email, role, active, dni, clave_inicial')
           .eq('id', uid)
           .maybeSingle();
+        // Falla la conexión y no hay copia del perfil: no es motivo para cerrar la sesión
+        if (error && !enLinea()) { if (activo) { setSinDatos(true); setVerificando(false); } return; }
         if (!perfil || !perfil.active) {
           if (activo) { logout(); setVerificando(false); }
           return;
@@ -51,12 +57,22 @@ export default function AppLayout() {
     return <div className="h-[100dvh] flex items-center justify-center text-slate-500 text-sm">Cargando…</div>;
   }
 
+  if (sinDatos) {
+    return (
+      <div className="h-[100dvh] flex flex-col items-center justify-center gap-3 p-6 text-center">
+        <p className="text-lg font-bold text-slate-800">Hace falta internet para continuar</p>
+        <p className="text-sm text-slate-600 max-w-md">Este equipo no tiene los datos guardados o pasaron más de 3 días sin conexión. Puedes compartir internet desde tu celular. Los registros sin enviar siguen guardados.</p>
+        <button className="btn-primary" onClick={() => window.location.reload()}>Volver a intentar</button>
+      </div>
+    );
+  }
+
   return (
     <div className="flex h-[100dvh] overflow-hidden">
       <Sidebar />
       <div className="flex-1 flex flex-col min-w-0">
         <MobileHeader />
-        <OfflineBanner />
+        <BannerConexion />
         {/* En celular se deja espacio para la barra de pestañas de abajo */}
         <main className="flex-1 overflow-y-auto pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
           {user?.clave_inicial ? (
