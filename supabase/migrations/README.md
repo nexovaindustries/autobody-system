@@ -41,7 +41,7 @@ Aplicadas (registro de Supabase, `supabase_migrations`):
 
 F13 a F17 se aplicaron el 26 de diciembre de 2026, junto con la Edge Function `sunat` (versión 15) y el frontend de la misma versión.
 
-F21 se despliega junto con la Edge Function `ruc` y el frontend de la misma versión. `ruc` consulta endpoint.pe y necesita el secreto `RUC_API_TOKEN` (y, si se quiere, `RUC_LIMITE_DIA`, o `RUC_API_URL` con `{ruc}` para usar otro proveedor); sin la clave responde que la consulta no está activada.
+F21 se despliega junto con la Edge Function `ruc` y el frontend de la misma versión. `ruc` consulta apis.net.pe (`api.decolecta.com`) y necesita el secreto `RUC_API_TOKEN` (y, si se quiere, `RUC_LIMITE_DIA`, o `RUC_API_URL` con `{ruc}` para usar otro proveedor); sin la clave responde que la consulta no está activada.
 
 Pendiente de pegar en el SQL Editor: `../pendiente/seguridad_parte_b.sql`
 (activa RLS en las tablas originales con reglas por rol, quita el acceso anónimo y borra `users.password`).
