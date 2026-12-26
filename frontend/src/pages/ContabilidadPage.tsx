@@ -9,6 +9,8 @@ import { useAuthStore } from '@/stores/authStore';
 import { puede } from '@autobody/shared';
 import ReportesContables from '@/components/contabilidad/Reportes';
 import Desempeno from '@/components/contabilidad/Desempeno';
+import Balance from '@/components/contabilidad/Balance';
+import TipoCambio from '@/components/contabilidad/TipoCambio';
 import LibroCajaBancos from '@/components/contabilidad/CajaBancos';
 import { AsientosDiarios, DiarioSimplificado } from '@/components/contabilidad/Asientos';
 import Daot from '@/components/contabilidad/Daot';
@@ -74,36 +76,6 @@ function Diario({ anio, mes }: { anio: number; mes: number }) {
           ))}
         </div>
       )}
-    </>
-  );
-}
-
-function Balance({ anio }: { anio: number }) {
-  const [desde, setDesde] = useState(1); const [hasta, setHasta] = useState(12);
-  const { data: filas = [] } = useQuery({ queryKey: ['balance', anio, desde, hasta], queryFn: () => rpc<any[]>('balance_comprobacion', { p_anio: anio, p_mes_desde: desde, p_mes_hasta: hasta }) });
-  const t = (filas as any[]).reduce((a, f) => ({ d: a.d + Number(f.debe), h: a.h + Number(f.haber), sd: a.sd + Number(f.saldo_deudor), sa: a.sa + Number(f.saldo_acreedor) }), { d: 0, h: 0, sd: 0, sa: 0 });
-  return (
-    <>
-      <div className="flex gap-2 mb-3 items-end">
-        <Field label="Desde mes"><input className="input w-24" type="number" min={1} max={12} value={desde} onChange={e => setDesde(Number(e.target.value))} /></Field>
-        <Field label="Hasta mes"><input className="input w-24" type="number" min={1} max={12} value={hasta} onChange={e => setHasta(Number(e.target.value))} /></Field>
-        <Badge tono={Math.abs(t.d - t.h) < 0.005 ? 'verde' : 'rojo'}>{Math.abs(t.d - t.h) < 0.005 ? 'Cuadrado' : 'Descuadrado'}</Badge>
-      </div>
-      <div className="card overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead><tr className="border-b border-surface-700 text-xs text-slate-500 uppercase"><th className="text-left px-4 py-2">Cuenta</th><th className="text-left">Nombre</th><th className="text-right px-2">Debe</th><th className="text-right px-2">Haber</th><th className="text-right px-2">Saldo deudor</th><th className="text-right px-4">Saldo acreedor</th></tr></thead>
-          <tbody>
-            {(filas as any[]).map(f => (
-              <tr key={f.cuenta} className="table-row"><td className="px-4 py-2 font-mono">{f.cuenta}</td><td className="text-xs">{f.nombre}</td>
-                <td className="text-right font-mono px-2">{f2(f.debe)}</td><td className="text-right font-mono px-2">{f2(f.haber)}</td>
-                <td className="text-right font-mono px-2">{f2(f.saldo_deudor)}</td><td className="text-right font-mono px-4">{f2(f.saldo_acreedor)}</td></tr>
-            ))}
-            <tr className="font-bold border-t-2 border-surface-600"><td className="px-4 py-2" colSpan={2}>Totales</td>
-              <td className="text-right font-mono px-2">{f2(t.d)}</td><td className="text-right font-mono px-2">{f2(t.h)}</td>
-              <td className="text-right font-mono px-2">{f2(t.sd)}</td><td className="text-right font-mono px-4">{f2(t.sa)}</td></tr>
-          </tbody>
-        </table>
-      </div>
     </>
   );
 }
@@ -248,8 +220,8 @@ function LibrosPle({ anio, mes }: { anio: number; mes: number }) {
 }
 
 const TABS = [
-  { id: 'desempeno', label: 'Desempeño' }, { id: 'cajabancos', label: 'Libro caja y bancos' }, { id: 'asientos', label: 'Asientos diarios' }, { id: 'simplificado', label: 'Diario simplificado' },
-  { id: 'diario', label: 'Todos los asientos' }, { id: 'reportes', label: 'Reportes' }, { id: 'daot', label: 'DAOT' }, { id: 'balance', label: 'Balance de comprobación' },
+  { id: 'desempeno', label: 'Desempeño' }, { id: 'cajabancos', label: 'Libro caja y bancos' }, { id: 'tc', label: 'Tipo de cambio' }, { id: 'asientos', label: 'Asientos diarios' }, { id: 'simplificado', label: 'Diario simplificado' },
+  { id: 'diario', label: 'Todos los asientos' }, { id: 'reportes', label: 'Reportes' }, { id: 'daot', label: 'DAOT' }, { id: 'balance', label: 'Balance y estados financieros' },
   { id: 'plan', label: 'Plan de cuentas' }, { id: 'periodos', label: 'Períodos' }, { id: 'ple', label: 'Libros PLE' },
 ] as const;
 type Tab = (typeof TABS)[number]['id'];
@@ -272,7 +244,8 @@ export default function ContabilidadPage() {
       {tab === 'daot' && <Daot anio={anio} />}
       {tab === 'diario' && <Diario anio={anio} mes={mes} />}
       {tab === 'reportes' && <ReportesContables anio={anio} mes={mes} />}
-      {tab === 'balance' && <Balance anio={anio} />}
+      {tab === 'balance' && <Balance key={`${anio}-${mes}`} anio={anio} mes={mes} />}
+      {tab === 'tc' && <TipoCambio anio={anio} mes={mes} />}
       {tab === 'plan' && <Plan anio={anio} />}
       {tab === 'periodos' && <Periodos />}
       {tab === 'ple' && <LibrosPle anio={anio} mes={mes} />}

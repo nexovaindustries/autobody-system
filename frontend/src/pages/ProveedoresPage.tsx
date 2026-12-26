@@ -7,17 +7,18 @@ import { rpc, dinero, fecha, mensajeError } from '@/lib/db';
 import { useBorrador, AvisoBorrador } from '@/lib/borrador';
 import { TIPOS_DOC_ID, nombreDoc, documentoValido, limpiarDoc } from '@/lib/documentos';
 import { Page, PageHeader, Modal, Tabla, Badge, Field } from '@/components/ui/kit';
+import { CuentaAmarre, ValidarRuc, amarreValido } from '@/components/ui/Tercero';
 import { useAuthStore } from '@/stores/authStore';
 import { puede } from '@autobody/shared';
 
-type Proveedor = { id: string; ruc: string; tipo_doc: string; contacto: string | null; razon_social: string; direccion: string | null; telefono: string | null; email: string | null; activo: boolean; origen: string | null };
+type Proveedor = { id: string; ruc: string; tipo_doc: string; contacto: string | null; razon_social: string; direccion: string | null; telefono: string | null; email: string | null; activo: boolean; origen: string | null; cuenta_contable: string | null };
 const POR_PAGINA = 50;
 
 function EditarProveedor({ prov, onClose }: { prov?: Proveedor; onClose: () => void }) {
   const qc = useQueryClient();
   const [f, setF] = useState({
     tipo_doc: prov?.tipo_doc ?? '6', contacto: prov?.contacto ?? '', ruc: prov?.ruc ?? '', razon_social: prov?.razon_social ?? '', direccion: prov?.direccion ?? '',
-    telefono: prov?.telefono ?? '', email: prov?.email ?? '', activo: prov?.activo ?? true,
+    telefono: prov?.telefono ?? '', email: prov?.email ?? '', activo: prov?.activo ?? true, cuenta: prov?.cuenta_contable ?? '',
   });
   // El número no se edita (enlaza su historial); solo se valida al crear
   const docOk = !!prov || documentoValido(f.tipo_doc, f.ruc);
@@ -26,7 +27,7 @@ function EditarProveedor({ prov, onClose }: { prov?: Proveedor; onClose: () => v
     mutationFn: async () => {
       const datos = {
         ruc: f.ruc, tipo_doc: f.tipo_doc, contacto: f.contacto.trim() || null, razon_social: f.razon_social.trim().toUpperCase(), direccion: f.direccion.trim() || null,
-        telefono: f.telefono.trim() || null, email: f.email.trim().toLowerCase() || null, activo: f.activo,
+        telefono: f.telefono.trim() || null, email: f.email.trim().toLowerCase() || null, activo: f.activo, ...(f.cuenta !== (prov?.cuenta_contable ?? '') ? { cuenta_contable: f.cuenta || null } : {}),
       };
       const { error } = prov
         ? await supabase.from('suppliers').update(datos).eq('id', prov.id)
@@ -47,22 +48,24 @@ function EditarProveedor({ prov, onClose }: { prov?: Proveedor; onClose: () => v
         <Field label="Número">
           <input className="input font-mono" inputMode={['6', '1'].includes(f.tipo_doc) ? 'numeric' : 'text'} value={f.ruc} disabled={!!prov}
             onChange={e => setF({ ...f, ruc: limpiarDoc(f.tipo_doc, e.target.value) })} />
+          {f.tipo_doc === '6' && <ValidarRuc ruc={f.ruc} onDatos={d => setF(p => ({ ...p, razon_social: d.razon_social || p.razon_social, direccion: d.direccion || p.direccion }))} />}
           {!prov && !docOk && f.ruc.length >= (f.tipo_doc === '6' ? 11 : 99) && <span className="text-xs text-red-600">El RUC no es válido</span>}
         </Field>
+        <Field label="Razón social / nombre" className="sm:col-span-2"><input className="input uppercase" value={f.razon_social} onChange={e => setF({ ...f, razon_social: e.target.value })} /></Field>
+        <Field label="Dirección" className="sm:col-span-2"><input className="input" value={f.direccion} onChange={e => setF({ ...f, direccion: e.target.value })} /></Field>
+        <Field label="Teléfono"><input className="input" inputMode="tel" value={f.telefono} onChange={e => setF({ ...f, telefono: e.target.value })} /></Field>
+        <Field label="Correo"><input className="input" type="email" value={f.email} onChange={e => setF({ ...f, email: e.target.value })} /></Field>
+        <CuentaAmarre ambito="PROVEEDOR" valor={f.cuenta} onChange={v => setF(p => ({ ...p, cuenta: v }))} />
+        <Field label="Contacto"><input className="input" value={f.contacto} onChange={e => setF({ ...f, contacto: e.target.value })} /></Field>
         <Field label="Estado">
           <select className="select" value={f.activo ? '1' : '0'} onChange={e => setF({ ...f, activo: e.target.value === '1' })}>
             <option value="1">Activo</option><option value="0">Inactivo</option>
           </select>
         </Field>
-        <Field label="Contacto"><input className="input" value={f.contacto} onChange={e => setF({ ...f, contacto: e.target.value })} /></Field>
-        <Field label="Razón social / nombre" className="sm:col-span-2"><input className="input uppercase" value={f.razon_social} onChange={e => setF({ ...f, razon_social: e.target.value })} /></Field>
-        <Field label="Dirección" className="sm:col-span-2"><input className="input" value={f.direccion} onChange={e => setF({ ...f, direccion: e.target.value })} /></Field>
-        <Field label="Teléfono"><input className="input" inputMode="tel" value={f.telefono} onChange={e => setF({ ...f, telefono: e.target.value })} /></Field>
-        <Field label="Correo"><input className="input" type="email" value={f.email} onChange={e => setF({ ...f, email: e.target.value })} /></Field>
       </div>
       <div className="flex justify-end gap-2 mt-4">
         <button className="btn-secondary" onClick={onClose}>Cancelar</button>
-        <button className="btn-primary" disabled={!docOk || !f.razon_social.trim() || m.isPending} onClick={() => m.mutate()}>{m.isPending ? 'Guardando…' : 'Guardar'}</button>
+        <button className="btn-primary" disabled={!docOk || !amarreValido('PROVEEDOR', f.cuenta) || !f.razon_social.trim() || m.isPending} onClick={() => m.mutate()}>{m.isPending ? 'Guardando…' : 'Guardar'}</button>
       </div>
     </Modal>
   );
@@ -90,6 +93,7 @@ function DetalleProveedor({ prov, puedeEditar, onEditar, onClose }: { prov: Prov
           <p><span className="font-mono font-semibold text-slate-800">{nombreDoc(prov.tipo_doc)} {prov.ruc}</span> {!prov.activo && <Badge tono="rojo">Inactivo</Badge>}</p>
           {prov.direccion && <p>{prov.direccion}</p>}
           <p>{[prov.contacto, prov.telefono, prov.email].filter(Boolean).join(' · ') || 'Sin teléfono ni correo'}</p>
+          {prov.cuenta_contable && <p>Cuenta de amarre <span className="font-mono">{prov.cuenta_contable}</span></p>}
         </div>
         {puedeEditar && <button className="btn-secondary gap-1 h-fit" onClick={onEditar}><Pencil size={15} /> Editar</button>}
       </div>
@@ -136,7 +140,7 @@ export default function ProveedoresPage() {
   const { data, isLoading } = useQuery({
     queryKey: ['proveedores', buscar, estado, limite],
     queryFn: async () => {
-      let qy = supabase.from('suppliers').select('id, ruc, tipo_doc, contacto, razon_social, direccion, telefono, email, activo, origen', { count: 'exact' });
+      let qy = supabase.from('suppliers').select('id, ruc, tipo_doc, contacto, razon_social, direccion, telefono, email, activo, origen, cuenta_contable', { count: 'exact' });
       if (buscar) {
         const b = buscar.replace(/[%,()]/g, ' ');
         qy = /^\d+$/.test(b) || /^[A-Z]{0,3}\d{4,}$/i.test(b) ? qy.ilike('ruc', `${b}%`) : qy.ilike('razon_social', `%${b}%`);

@@ -7,19 +7,20 @@ import { rpc, q, fecha, hoyLima } from '@/lib/db';
 import { exportarExcel } from '@/lib/excel';
 import { useBorrador, AvisoBorrador } from '@/lib/borrador';
 import { Modal, Tabla, Badge, Field, Empty } from '@/components/ui/kit';
+import { CampoTC } from '@/components/ui/TipoCambio';
 import { AsientoLineas, PanelCuentas, f2, lineaVacia, totales, type LineaAsiento } from '@/components/contabilidad/AsientoLineas';
 import { useAuthStore } from '@/stores/authStore';
 import { puede } from '@autobody/shared';
 
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Setiembre', 'Octubre', 'Noviembre', 'Diciembre'];
-export const refrescarLibros = (qc: ReturnType<typeof useQueryClient>) => ['diario', 'asientos-diarios', 'diario-simplificado', 'caja-bancos', 'pendientes', 'documentos', 'balance', 'daot', 'dash-finanzas', 'compras'].forEach(k => qc.invalidateQueries({ queryKey: [k] }));
+export const refrescarLibros = (qc: ReturnType<typeof useQueryClient>) => ['diario', 'asientos-diarios', 'diario-simplificado', 'caja-bancos', 'pendientes', 'documentos', 'balance', 'daot', 'dash-finanzas', 'compras', 'conta-explorador', 'analitico', 'analitico-detalle', 'por-documento', 'registro', 'meses-anterior', 'pyg-existencias'].forEach(k => qc.invalidateQueries({ queryKey: [k] }));
 
 /** Asiento libre (libro DI): sirve para notas de crédito, ajustes, provisiones, planilla… */
 export function AsientoForm({ asiento, anio, mes, onClose }: { asiento?: any; anio: number; mes: number; onClose: () => void }) {
   const qc = useQueryClient();
   const [f, setF] = useState(() => {
     const hoy = hoyLima(), pref = `${anio}-${String(mes).padStart(2, '0')}`;
-    return { anio: asiento?.anio ?? anio, mes: asiento?.mes ?? mes, numero: asiento ? String(asiento.numero) : '',
+    return { anio: asiento?.anio ?? anio, mes: asiento?.mes ?? mes, 
       fecha: asiento?.fecha ?? (hoy.startsWith(pref) ? hoy : new Date(Date.UTC(anio, mes, 0)).toISOString().slice(0, 10)),
       tipo_cambio: asiento?.tipo_cambio ? String(asiento.tipo_cambio) : '', glosa: asiento?.glosa ?? '', moneda: asiento?.moneda ?? 'PEN',
       lineas: (asiento?.entrada?.map((l: any) => ({ ...l, importe: String(l.importe) })) ?? [lineaVacia('D'), lineaVacia('H')]) as LineaAsiento[] };
@@ -36,18 +37,17 @@ export function AsientoForm({ asiento, anio, mes, onClose }: { asiento?: any; an
   const falta = !f.glosa.trim() ? 'Falta la glosa' : usadas.length < 2 ? 'Agregue al menos dos líneas' : usadas.some(l => !l.cuenta || !(Number(l.importe) > 0)) ? 'Hay líneas sin cuenta o sin importe'
     : t.dif ? 'El asiento no cuadra' : f.moneda === 'USD' && !(Number(f.tipo_cambio) > 0) ? 'Falta el tipo de cambio' : '';
   return (
-    <Modal title={asiento ? `Asiento DI-${asiento.numero}` : 'Nuevo asiento'} onClose={onClose} ancho="max-w-6xl">
+    <Modal title={asiento ? `Asiento DI-${asiento.numero}` : 'Nuevo asiento · voucher automático'} onClose={onClose} ancho="max-w-6xl">
       <AvisoBorrador b={b} />
       <div className="grid lg:grid-cols-[1fr_270px] gap-5">
         <div className="min-w-0">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
             <Field label="Período (año)"><input className="input" type="number" value={f.anio} onChange={e => setF({ ...f, anio: Number(e.target.value) })} /></Field>
             <Field label="Mes"><select className="select" value={f.mes} onChange={e => setF({ ...f, mes: Number(e.target.value) })}>{MESES.map((x, i) => <option key={x} value={i + 1}>{x}</option>)}</select></Field>
-            <Field label="Nro. voucher"><input className="input font-mono" inputMode="numeric" placeholder="Automático" value={f.numero} onChange={e => setF({ ...f, numero: e.target.value.replace(/\D/g, '') })} /></Field>
             <Field label="Fecha"><input className="input" type="date" value={f.fecha} onChange={e => { const v = e.target.value; setF({ ...f, fecha: v, ...(v ? { anio: Number(v.slice(0, 4)), mes: Number(v.slice(5, 7)) } : {}) }); }} /></Field>
             <Field label="Moneda"><select className="select" value={f.moneda} onChange={e => setF({ ...f, moneda: e.target.value })}><option value="PEN">Soles</option><option value="USD">Dólares</option></select></Field>
-            <Field label="Tipo de cambio"><input className="input text-right" type="number" step="0.001" value={f.tipo_cambio} onChange={e => setF({ ...f, tipo_cambio: e.target.value })} /></Field>
-            <Field label="Glosa" className="col-span-2"><input className="input" value={f.glosa} onChange={e => setF({ ...f, glosa: e.target.value })} /></Field>
+            <CampoTC fecha={f.fecha} valor={f.tipo_cambio} activo={f.moneda === 'USD'} onChange={v => setF(p => ({ ...p, tipo_cambio: v }))} />
+            <Field label="Glosa" className="col-span-2 sm:col-span-3"><input className="input" value={f.glosa} onChange={e => setF({ ...f, glosa: e.target.value })} /></Field>
           </div>
           <AsientoLineas lineas={f.lineas} onChange={lineas => setF({ ...f, lineas })} anio={f.anio} conTercero activa={activa} onActiva={setActiva} />
         </div>

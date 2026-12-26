@@ -6,9 +6,11 @@ import { supabase } from '@/lib/supabase';
 import { rpc, dinero, fecha, hoyLima, leerSetting } from '@/lib/db';
 import { useBorrador, AvisoBorrador } from '@/lib/borrador';
 import { BuscadorTercero, type Tercero } from '@/components/ui/Buscador';
-import { Page, PageHeader, Modal, Tabla, Badge, Field, SelectorMes } from '@/components/ui/kit';
+import { Page, PageHeader, Modal, Tabla, Badge, Field, Tabs, SelectorMes } from '@/components/ui/kit';
 import { imprimirCuandoCargue } from '@/components/ui/LogoImpreso';
 import PrintComprobante from '@/components/comprobantes/PrintComprobante';
+import { CampoTC } from '@/components/ui/TipoCambio';
+import { Registro } from '@/components/contabilidad/Libros';
 import { useAuthStore } from '@/stores/authStore';
 import { puede } from '@autobody/shared';
 
@@ -44,6 +46,7 @@ function Emitir({ onClose, onEmitido }: { onClose: () => void; onEmitido: (id: s
   const total = r2(lineas.reduce((a, l) => a + r2((Number(l.cantidad) || 0) * (Number(l.precio) || 0)), 0));
   const totalPen = total * (f.moneda === 'USD' ? Number(f.tipo_cambio) || 0 : 1);
   const { data: cfgSunat } = useQuery({ queryKey: ['cfg-sunat'], queryFn: () => leerSetting<any>('sunat', {}) });
+  const diasAtras = f.fecha_emision ? Math.round((Date.parse(hoyLima()) - Date.parse(f.fecha_emision)) / 86400000) : 0;
   const minimoDetr = Number(cfgSunat?.detraccion?.minimo ?? 700);
   const pctDetr = Number(cfgSunat?.detraccion?.porcentaje ?? 12);
   // Detracción: se propone sola en facturas desde S/ 700; se puede quitar
@@ -130,7 +133,8 @@ function Emitir({ onClose, onEmitido }: { onClose: () => void; onEmitido: (id: s
               {NC_MOTIVOS.map(([k, v]) => <option key={k} value={k}>{k} · {v}</option>)}</select></Field>
           </>
         )}
-        <Field label="Fecha de emisión"><input className="input" type="date" value={f.fecha_emision} onChange={e => setF({ ...f, fecha_emision: e.target.value })} /></Field>
+        <Field label="Fecha de emisión"><input className="input" type="date" value={f.fecha_emision} onChange={e => setF({ ...f, fecha_emision: e.target.value })} />
+          {diasAtras > 3 && <span className="block text-[11px] text-amber-700">Es de hace {diasAtras} días: se registra igual, pero SUNAT puede rechazar un envío fuera de plazo.</span>}{diasAtras < 0 && <span className="block text-[11px] text-red-600">La fecha todavía no llega</span>}</Field>
         {f.tipo !== '07' && (
           <>
             <Field label={f.tipo === '01' ? 'RUC del cliente *' : 'DNI / RUC (desde S/ 700)'}><BuscadorTercero ambito="CLIENTE" valor={f.receptor_doc} placeholder="Número o nombre" onTexto={v => setF({ ...f, receptor_doc: v })} onElegir={usarCliente} /></Field>
@@ -139,7 +143,7 @@ function Emitir({ onClose, onEmitido }: { onClose: () => void; onEmitido: (id: s
           </>
         )}
         <Field label="Moneda"><select className="select" value={f.moneda} disabled={f.tipo === '07'} onChange={e => setF({ ...f, moneda: e.target.value })}><option value="PEN">Soles</option><option value="USD">Dólares</option></select></Field>
-        {f.moneda === 'USD' && <Field label="Tipo de cambio"><input className="input" type="number" step="any" value={f.tipo_cambio} onChange={e => setF({ ...f, tipo_cambio: e.target.value })} /></Field>}
+        {f.moneda === 'USD' && <CampoTC fecha={f.fecha_emision} valor={f.tipo_cambio} activo={f.tipo !== '07'} onChange={v => setF(p => ({ ...p, tipo_cambio: v }))} />}
         {f.tipo !== '07' && <Field label="Placa"><input className="input font-mono uppercase" value={f.placa} onChange={e => setF({ ...f, placa: e.target.value.toUpperCase() })} /></Field>}
         {f.tipo === '01' && <Field label="Orden de compra / O.T."><input className="input" value={f.orden_compra} onChange={e => setF({ ...f, orden_compra: e.target.value })} /></Field>}
         {f.tipo === '01' && (
@@ -251,6 +255,7 @@ export default function ComprobantesPage() {
   const [anio, setAnio] = useState(hoy.getFullYear());
   const [mes, setMes] = useState(hoy.getMonth() + 1);
   const [nuevo, setNuevo] = useState(false);
+  const [vista, setVista] = useState<'mes' | 'buscar'>('mes');
   const [imprimir, setImprimir] = useState<{ cpe: any; items: any[]; referencia?: any } | null>(null);
   const rol = useAuthStore(s => s.user?.role);
   const puedeEnviar = puede(rol, ['CONTABILIDAD', 'VENTAS', 'GERENCIA']);
@@ -337,7 +342,9 @@ export default function ComprobantesPage() {
         <p className="text-xs text-slate-600 mb-2">{resumen.pendientes} en cola o en envío · {resumen.rechazados} rechazado(s) en el mes</p>
       )}
 
-      <Tabla
+      {puedeEnviar && <Tabs value={vista} onChange={setVista} opciones={[{ id: 'mes', label: 'Comprobantes del mes' }, { id: 'buscar', label: 'Buscar por RUC o razón social' }]} />}
+      {vista === 'buscar' && <Registro key={`${anio}-${mes}`} lado="VENTA" anio={anio} mes={mes} />}
+      {vista === 'mes' && <Tabla
         filas={filas as any[]} clave={(f: any) => f.id} vacio="Sin comprobantes en el mes"
         columnas={[
           { titulo: 'Comprobante', celda: (f: any) => <span className="font-mono font-semibold">{f.serie}-{String(f.numero).padStart(6, '0')}</span> },
@@ -361,7 +368,7 @@ export default function ComprobantesPage() {
             </div>
           ) },
         ]}
-      />
+      />}
       {nuevo && <Emitir onClose={() => setNuevo(false)} onEmitido={id => enviar.mutate(id)} />}
       {anular && <Anular f={anular} dias={Number(cfgSunat?.baja_dias ?? 7)} onClose={() => setAnular(null)} />}
       {imprimir && <PrintComprobante cpe={imprimir.cpe} items={imprimir.items} referencia={imprimir.referencia} empresa={empresa} cuentaBn={cfgSunat?.detraccion?.cuenta_bn} />}

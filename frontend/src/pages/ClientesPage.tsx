@@ -7,18 +7,19 @@ import { rpc, dinero, fecha, mensajeError } from '@/lib/db';
 import { useBorrador, AvisoBorrador } from '@/lib/borrador';
 import { TIPOS_DOC_ID, nombreDoc, documentoValido, limpiarDoc } from '@/lib/documentos';
 import { Page, PageHeader, Modal, Tabla, Badge, Field, Tabs, Empty } from '@/components/ui/kit';
+import { CuentaAmarre, ValidarRuc, amarreValido } from '@/components/ui/Tercero';
 import { useAuthStore } from '@/stores/authStore';
 import { puede } from '@autobody/shared';
 
-type Cliente = { id: string; nombre: string; dni_ruc: string | null; tipo_doc: string | null; contacto: string | null; telefono: string; email: string | null; direccion: string | null; activo: boolean };
-const CAMPOS = 'id, nombre, dni_ruc, tipo_doc, contacto, telefono, email, direccion, activo';
+type Cliente = { id: string; nombre: string; dni_ruc: string | null; tipo_doc: string | null; contacto: string | null; telefono: string; email: string | null; direccion: string | null; activo: boolean; cuenta_contable: string | null };
+const CAMPOS = 'id, nombre, dni_ruc, tipo_doc, contacto, telefono, email, direccion, activo, cuenta_contable';
 const POR_PAGINA = 50;
 
 function EditarCliente({ cli, onClose }: { cli?: Cliente; onClose: () => void }) {
   const qc = useQueryClient();
   const [f, setF] = useState({
     tipo_doc: cli?.tipo_doc ?? '6', dni_ruc: cli?.dni_ruc ?? '', nombre: cli?.nombre ?? '', contacto: cli?.contacto ?? '', telefono: cli?.telefono ?? '',
-    email: cli?.email ?? '', direccion: cli?.direccion ?? '', activo: cli?.activo ?? true,
+    email: cli?.email ?? '', direccion: cli?.direccion ?? '', activo: cli?.activo ?? true, cuenta: cli?.cuenta_contable ?? '',
   });
   const b = useBorrador(cli ? `cliente-${cli.id}` : 'cliente', f, setF);
   // Los traídos del sistema anterior pueden tener documentos antiguos: solo se valida si se cambia
@@ -30,7 +31,7 @@ function EditarCliente({ cli, onClose }: { cli?: Cliente; onClose: () => void })
         if (data?.length) throw new Error(`Ese documento ya es de ${data[0].nombre}`);
       }
       const datos = { nombre: f.nombre.trim().toUpperCase(), dni_ruc: f.dni_ruc || null, tipo_doc: f.dni_ruc ? f.tipo_doc : null, contacto: f.contacto.trim() || null,
-        telefono: f.telefono.trim(), email: f.email.trim().toLowerCase() || null, direccion: f.direccion.trim() || null, activo: f.activo, updatedAt: new Date().toISOString() };
+        telefono: f.telefono.trim(), email: f.email.trim().toLowerCase() || null, direccion: f.direccion.trim() || null, activo: f.activo, ...(f.cuenta !== (cli?.cuenta_contable ?? '') ? { cuenta_contable: f.cuenta || null } : {}), updatedAt: new Date().toISOString() };
       const { error } = cli ? await supabase.from('customers').update(datos).eq('id', cli.id) : await supabase.from('customers').insert(datos);
       if (error) throw new Error(mensajeError(error));
     },
@@ -44,18 +45,20 @@ function EditarCliente({ cli, onClose }: { cli?: Cliente; onClose: () => void })
         <Field label="Tipo de documento"><select className="select" value={f.tipo_doc} onChange={e => setF({ ...f, tipo_doc: e.target.value, dni_ruc: limpiarDoc(e.target.value, f.dni_ruc) })}>{TIPOS_DOC_ID.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
         <Field label="Número">
           <input className="input font-mono" inputMode={['6', '1'].includes(f.tipo_doc) ? 'numeric' : 'text'} value={f.dni_ruc} onChange={e => setF({ ...f, dni_ruc: limpiarDoc(f.tipo_doc, e.target.value) })} />
+          {f.tipo_doc === '6' && <ValidarRuc ruc={f.dni_ruc} onDatos={d => setF(p => ({ ...p, nombre: d.razon_social || p.nombre, direccion: d.direccion || p.direccion }))} />}
           {!docOk && <span className="text-xs text-slate-500">{nombreDoc(f.tipo_doc)} incompleto o no válido</span>}
         </Field>
         <Field label="Nombre / razón social" className="sm:col-span-2"><input className="input uppercase" value={f.nombre} onChange={e => setF({ ...f, nombre: e.target.value })} /></Field>
-        <Field label="Contacto"><input className="input" value={f.contacto} onChange={e => setF({ ...f, contacto: e.target.value })} /></Field>
         <Field label="Teléfono"><input className="input" inputMode="tel" value={f.telefono} onChange={e => setF({ ...f, telefono: e.target.value })} /></Field>
         <Field label="Correo"><input className="input" type="email" value={f.email} onChange={e => setF({ ...f, email: e.target.value })} /></Field>
         <Field label="Dirección"><input className="input" value={f.direccion} onChange={e => setF({ ...f, direccion: e.target.value })} /></Field>
+        <CuentaAmarre ambito="CLIENTE" valor={f.cuenta} onChange={v => setF(p => ({ ...p, cuenta: v }))} />
+        <Field label="Contacto"><input className="input" value={f.contacto} onChange={e => setF({ ...f, contacto: e.target.value })} /></Field>
         {cli && <label className="flex items-center gap-2 text-sm min-h-[44px]"><input type="checkbox" className="w-5 h-5" checked={f.activo} onChange={e => setF({ ...f, activo: e.target.checked })} /> Activo</label>}
       </div>
       <div className="flex justify-end gap-2 mt-4">
         <button className="btn-secondary" onClick={onClose}>Cancelar</button>
-        <button className="btn-primary" disabled={!f.nombre.trim() || !docOk || m.isPending} onClick={() => m.mutate()}>{m.isPending ? 'Guardando…' : 'Guardar'}</button>
+        <button className="btn-primary" disabled={!f.nombre.trim() || !docOk || !amarreValido('CLIENTE', f.cuenta) || m.isPending} onClick={() => m.mutate()}>{m.isPending ? 'Guardando…' : 'Guardar'}</button>
       </div>
     </Modal>
   );

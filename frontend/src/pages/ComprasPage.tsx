@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
-import { CalendarClock, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { CalendarClock, FileUp, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { rpc, q, dinero, fecha, hoyLima, leerSetting } from '@/lib/db';
 import { TIPOS_DOC_ID } from '@/lib/documentos';
 import { useBorrador, AvisoBorrador } from '@/lib/borrador';
 import { Page, PageHeader, Modal, Tabla, Badge, Field, SelectorMes } from '@/components/ui/kit';
+import { CampoTC } from '@/components/ui/TipoCambio';
+import ImportarSire from '@/components/contabilidad/ImportarSire';
 import { BuscadorCuenta, BuscadorTercero, NombreCuenta, type ClaseCuenta, type Tercero } from '@/components/ui/Buscador';
 import { AsientoLineas, PanelCuentas, r2, totales, TIPOS_DOC, type LineaAsiento } from '@/components/contabilidad/AsientoLineas';
 import { useAuthStore } from '@/stores/authStore';
@@ -24,7 +26,7 @@ const entreDias = (a: string, b: string) => Math.round((Date.parse(b) - Date.par
 const nueva = (anio?: number, mes?: number) => {
   const hoy = hoyLima();
   return {
-    periodo_anio: anio ?? Number(hoy.slice(0, 4)), periodo_mes: mes ?? Number(hoy.slice(5, 7)), voucher: '', clase: 'GASTO' as ClaseCuenta, igv_pct: '18',
+    periodo_anio: anio ?? Number(hoy.slice(0, 4)), periodo_mes: mes ?? Number(hoy.slice(5, 7)), clase: 'GASTO' as ClaseCuenta, igv_pct: '18',
     fecha_emision: hoy, plazo_dias: '', fecha_vencimiento: '', tipo_cambio: '', moneda: 'PEN', prov_tipo: '6', ruc: '', razon_social: '', glosa: '', afectacion: 'GRAVADA',
     doc_tipo: '01', serie: '', numero: '', ref_doc_tipo: '01', ref_serie: '', ref_numero: '', ref_fecha: '', placa: '', cuenta_gasto: GASTO_DEFECTO,
     base: '', no_gravado: '', igv: '', total: '', con_detraccion: false, detraccion: '', con_retencion: false, retencion: '', con_percepcion: false, percepcion: '',
@@ -46,6 +48,9 @@ function proponer(f: Form, ctas: any): LineaAsiento[] {
   ];
 }
 
+/** La cuenta por pagar del proveedor (relacionada, honorarios…) manda sobre la general. */
+const conAmarre = (ctas: any, amarre?: string | null) => (amarre ? { ...ctas, por_pagar: amarre } : ctas);
+
 function VentanaCompra({ compra, anio, mes, onClose, onNueva }: { compra: any | null; anio: number; mes: number; onClose: () => void; onNueva: () => void }) {
   const qc = useQueryClient();
   const editando = !!compra;
@@ -53,7 +58,7 @@ function VentanaCompra({ compra, anio, mes, onClose, onNueva }: { compra: any | 
     const hoy = hoyLima(), actual = anio === Number(hoy.slice(0, 4)) && mes === Number(hoy.slice(5, 7));
     if (!compra) return actual ? nueva() : nueva(anio, mes);
     const c = compra, sinIgv = ['NO_GRAVADA', 'EXONERADA'].includes(c.afectacion), s = (v: any) => (v == null ? '' : String(v));
-    return { ...nueva(c.periodo_anio, c.periodo_mes), voucher: s(c.asiento?.numero), clase: c.clase, igv_pct: s(c.igv_pct), fecha_emision: c.fecha_emision, plazo_dias: s(c.plazo_dias),
+    return { ...nueva(c.periodo_anio, c.periodo_mes), clase: c.clase, igv_pct: s(c.igv_pct), fecha_emision: c.fecha_emision, plazo_dias: s(c.plazo_dias),
       fecha_vencimiento: s(c.fecha_vencimiento), tipo_cambio: s(c.tipo_cambio), moneda: c.moneda, prov_tipo: c.proveedor?.tipo_doc ?? '6', ruc: s(c.proveedor?.ruc), razon_social: s(c.proveedor?.razon_social),
       glosa: s(c.glosa), afectacion: c.afectacion, doc_tipo: c.doc_tipo, serie: c.serie, numero: c.numero, ref_doc_tipo: c.ref_doc_tipo ?? '01', ref_serie: s(c.ref_serie), ref_numero: s(c.ref_numero),
       ref_fecha: s(c.ref_fecha), placa: s(c.placa), cuenta_gasto: c.cuenta_gasto ?? GASTO_DEFECTO, base: s(sinIgv ? c.no_gravado : c.base), no_gravado: s(sinIgv ? '' : n(c.no_gravado) || ''), igv: s(c.igv), total: s(c.total),
@@ -66,14 +71,18 @@ function VentanaCompra({ compra, anio, mes, onClose, onNueva }: { compra: any | 
   const [manual, setManual] = useState<LineaAsiento[] | null>(() => {
     const e: any[] | undefined = compra?.asiento?.entrada; if (!e) return null;
     // Si el asiento grabado es el que se propone solo, sigue enlazado a los campos
-    const p = proponer(f, qc.getQueryData(['cfg-cuentas']));
+    const p = proponer(f, conAmarre(qc.getQueryData(['cfg-cuentas']), compra.proveedor?.cuenta_contable));
     const igual = p.length === e.length && p.every((l, i) => l.lado === e[i].lado && l.cuenta === e[i].cuenta && n(l.importe) === n(e[i].importe));
     return igual ? null : e.map(l => ({ lado: l.lado, cuenta: l.cuenta, importe: String(l.importe), glosa: l.glosa }));
   });
   const [activa, setActiva] = useState(0);
   const b = useBorrador(editando ? `compra-${compra.id}` : 'compra', { f, items, manual, periodoManual }, v => { setF(v.f); setItems(v.items); setManual(v.manual); setPeriodoManual(v.periodoManual); });
 
-  const { data: ctas } = useQuery({ queryKey: ['cfg-cuentas'], staleTime: 600_000, queryFn: () => leerSetting<any>('cuentas_contables', {}) });
+  const { data: ctasBase } = useQuery({ queryKey: ['cfg-cuentas'], staleTime: 600_000, queryFn: () => leerSetting<any>('cuentas_contables', {}) });
+  const rucProv = f.ruc.trim();
+  const { data: amarre, isFetching: buscandoAmarre } = useQuery({ queryKey: ['proveedores', 'amarre', rucProv], enabled: rucProv.length >= 8,
+    queryFn: async () => (await q<any[]>(supabase.from('suppliers').select('cuenta_contable').eq('ruc', rucProv).limit(1)))[0]?.cuenta_contable ?? null });
+  const ctas = conAmarre(ctasBase, amarre);
   const { data: cfgSunat } = useQuery({ queryKey: ['cfg-sunat'], queryFn: () => leerSetting<any>('sunat', {}) });
   const { data: partes = [] } = useQuery({ queryKey: ['partes'], queryFn: async () => (await supabase.from('parts').select('id, codigo, descripcion').eq('activo', true).order('descripcion')).data ?? [] });
   const lineas = manual ?? proponer(f, ctas);
@@ -108,7 +117,7 @@ function VentanaCompra({ compra, anio, mes, onClose, onNueva }: { compra: any | 
   const por42 = r2(lineas.filter(l => /^4[2-6]/.test(l.cuenta)).reduce((a, l) => a + (l.lado === hh ? 1 : -1) * n(l.importe), 0));
 
   const cuerpo = () => ({
-    ...(compra ? { id: compra.id } : {}), periodo_anio: f.periodo_anio, periodo_mes: f.periodo_mes, voucher: f.voucher || null, clase: f.clase, igv_pct: f.igv_pct || 0,
+    ...(compra ? { id: compra.id } : {}), periodo_anio: f.periodo_anio, periodo_mes: f.periodo_mes, clase: f.clase, igv_pct: f.igv_pct || 0,
     fecha_emision: f.fecha_emision, plazo_dias: f.plazo_dias, fecha_vencimiento: f.fecha_vencimiento || null, moneda: f.moneda, tipo_cambio: f.tipo_cambio || null,
     proveedor: { ruc: f.ruc.trim(), razon_social: f.razon_social, tipo_doc: f.prov_tipo }, glosa: f.glosa, afectacion: f.afectacion, doc_tipo: f.doc_tipo, serie: f.serie, numero: f.numero,
     ...(f.ref_numero ? { ref_doc_tipo: f.ref_doc_tipo, ref_serie: f.ref_serie, ref_numero: f.ref_numero, ref_fecha: f.ref_fecha || null } : {}), placa: f.placa, cuenta_gasto: f.cuenta_gasto,
@@ -145,46 +154,53 @@ function VentanaCompra({ compra, anio, mes, onClose, onNueva }: { compra: any | 
   };
 
   return (
-    <Modal title={editando ? `Compra ${compra.serie}-${compra.numero}` : 'Registrar compra'} onClose={onClose} ancho="max-w-6xl">
+    <Modal title={editando ? `Compra ${compra.serie}-${compra.numero}` : 'Registrar compra · voucher automático'} onClose={onClose} ancho="max-w-6xl">
       <AvisoBorrador b={b} />
       <div className="grid lg:grid-cols-[1fr_270px] gap-5">
         <div className="min-w-0">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <Field label="Período (año)"><input className="input" type="number" value={f.periodo_anio} onChange={e => { setPeriodoManual(true); setF({ ...f, periodo_anio: Number(e.target.value) }); }} /></Field>
-            <Field label="Mes"><select className="select" value={f.periodo_mes} onChange={e => { setPeriodoManual(true); setF({ ...f, periodo_mes: Number(e.target.value) }); }}>{MESES.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</select></Field>
-            <Field label="Nro. voucher"><input className="input font-mono" inputMode="numeric" value={f.voucher} placeholder="Automático" onChange={e => setF({ ...f, voucher: e.target.value.replace(/\D/g, '') })} /></Field>
-            <Field label="Tipo"><select className="select" value={f.clase} onChange={e => setF({ ...f, clase: e.target.value as ClaseCuenta, cuenta_gasto: e.target.value === 'GASTO' ? GASTO_DEFECTO : '' })}>{CLASES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
-
-            <Field label="Fecha de compra"><input className="input" type="date" value={f.fecha_emision} onChange={e => cambiarFecha(e.target.value)} /></Field>
-            <Field label="Plazo (días)"><input className="input" type="number" min="0" value={f.plazo_dias} onChange={e => setF({ ...f, plazo_dias: e.target.value, fecha_vencimiento: e.target.value !== '' && f.fecha_emision ? masDias(f.fecha_emision, n(e.target.value)) : f.fecha_vencimiento })} /></Field>
-            <Field label="Fecha venc."><input className="input" type="date" value={f.fecha_vencimiento} onChange={e => setF({ ...f, fecha_vencimiento: e.target.value, plazo_dias: e.target.value && f.fecha_emision ? String(Math.max(0, entreDias(f.fecha_emision, e.target.value))) : '' })} /></Field>
-            <Field label="Placa de vehículo"><input className="input font-mono uppercase" value={f.placa} placeholder="Si es para una unidad" onChange={e => setF({ ...f, placa: e.target.value.toUpperCase() })} /></Field>
-
+          <fieldset className="rounded-lg border border-surface-700 p-3 mb-3">
+            <legend className="label px-1 mb-0">Proveedor</legend>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <Field label="Doc. proveedor"><select className="select" value={f.prov_tipo} onChange={e => setF({ ...f, prov_tipo: e.target.value })}>{TIPOS_DOC_ID.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
             <Field label="Número de documento"><BuscadorTercero valor={f.ruc} placeholder="RUC o nombre" onTexto={v => setF({ ...f, ruc: v })} onElegir={usarProveedor} /></Field>
             <Field label="Proveedor / razón social" className="col-span-2"><BuscadorTercero valor={f.razon_social} placeholder="Buscar en el padrón" onTexto={v => setF({ ...f, razon_social: v })} onElegir={usarProveedor} /></Field>
-
+            </div>
+          </fieldset>
+          <fieldset className="rounded-lg border border-surface-700 p-3 mb-3">
+            <legend className="label px-1 mb-0">Comprobante</legend>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <Field label="T. documento"><select className="select" value={f.doc_tipo} onChange={e => setF({ ...f, doc_tipo: e.target.value })}>{TIPOS_DOC.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
             <Field label="Serie"><input className="input font-mono uppercase" value={f.serie} placeholder="F001" onChange={e => setF({ ...f, serie: e.target.value.toUpperCase() })} /></Field>
             <Field label="Número"><input className="input font-mono" value={f.numero} onChange={e => setF({ ...f, numero: e.target.value })} /></Field>
-            <Field label="Afectación"><select className="select" value={f.afectacion} onChange={e => importes({ afectacion: e.target.value }, 'total')}>{AFECTACIONES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
-            <Field label="Glosa" className="col-span-2 sm:col-span-4"><input className="input" value={f.glosa} placeholder="Si queda vacía se arma con el documento y el proveedor" onChange={e => setF({ ...f, glosa: e.target.value })} /></Field>
-
+            <Field label="Placa de vehículo"><input className="input font-mono uppercase" value={f.placa} placeholder="Si es para una unidad" onChange={e => setF({ ...f, placa: e.target.value.toUpperCase() })} /></Field>
+            <Field label="Fecha de compra"><input className="input" type="date" value={f.fecha_emision} onChange={e => cambiarFecha(e.target.value)} /></Field>
+            <Field label="Plazo (días)"><input className="input" type="number" min="0" value={f.plazo_dias} onChange={e => setF({ ...f, plazo_dias: e.target.value, fecha_vencimiento: e.target.value !== '' && f.fecha_emision ? masDias(f.fecha_emision, n(e.target.value)) : f.fecha_vencimiento })} /></Field>
+            <Field label="Fecha venc."><input className="input" type="date" value={f.fecha_vencimiento} onChange={e => setF({ ...f, fecha_vencimiento: e.target.value, plazo_dias: e.target.value && f.fecha_emision ? String(Math.max(0, entreDias(f.fecha_emision, e.target.value))) : '' })} /></Field>
+            <Field label="Tipo"><select className="select" value={f.clase} onChange={e => setF({ ...f, clase: e.target.value as ClaseCuenta, cuenta_gasto: e.target.value === 'GASTO' ? GASTO_DEFECTO : '' })}>{CLASES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+            <Field label="Período (año)"><input className="input" type="number" value={f.periodo_anio} onChange={e => { setPeriodoManual(true); setF({ ...f, periodo_anio: Number(e.target.value) }); }} /></Field>
+            <Field label="Mes"><select className="select" value={f.periodo_mes} onChange={e => { setPeriodoManual(true); setF({ ...f, periodo_mes: Number(e.target.value) }); }}>{MESES.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</select></Field>
+            <Field label="Glosa" className="col-span-2 sm:col-span-2"><input className="input" value={f.glosa} placeholder="Si queda vacía se arma con el documento y el proveedor" onChange={e => setF({ ...f, glosa: e.target.value })} /></Field>
+            </div>
+          </fieldset>
+          <fieldset className="rounded-lg border border-surface-700 p-3 mb-3">
+            <legend className="label px-1 mb-0">Importes</legend>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <Field label="Moneda"><select className="select" value={f.moneda} onChange={e => setF(p => conTributos(p, { ...p, moneda: e.target.value }))}><option value="PEN">Soles</option><option value="USD">Dólares</option></select></Field>
-            <Field label="Tipo de cambio"><input className="input text-right" type="number" step="0.001" value={f.tipo_cambio} onChange={e => setF(p => conTributos(p, { ...p, tipo_cambio: e.target.value }))} /></Field>
+            <CampoTC fecha={f.fecha_emision} valor={f.tipo_cambio} activo={f.moneda === 'USD'} onChange={v => setF(p => conTributos(p, { ...p, tipo_cambio: v }))} />
+            <Field label="Afectación"><select className="select" value={f.afectacion} onChange={e => importes({ afectacion: e.target.value }, 'total')}>{AFECTACIONES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
             <Field label="IGV %"><input className="input text-right" type="number" step="0.01" value={sinIgv ? '0' : f.igv_pct} disabled={sinIgv} onChange={e => importes({ igv_pct: e.target.value }, 'base')} /></Field>
-            {f.afectacion === 'MIXTA' ? <Field label="No gravado"><input className="input text-right font-mono" type="number" step="0.01" value={f.no_gravado} onChange={e => importes({ no_gravado: e.target.value }, 'base')} /></Field> : <span className="hidden sm:block" />}
-
             <Field label="Base imponible"><input className="input text-right font-mono" type="number" step="0.01" value={f.base} onChange={e => importes({ base: e.target.value }, 'base')} /></Field>
+            {f.afectacion === 'MIXTA' && <Field label="No gravado"><input className="input text-right font-mono" type="number" step="0.01" value={f.no_gravado} onChange={e => importes({ no_gravado: e.target.value }, 'base')} /></Field>}
             <Field label="IGV"><input className="input text-right font-mono" type="number" step="0.01" value={f.igv} disabled={sinIgv} onChange={e => importes({ igv: e.target.value }, 'igv')} /></Field>
             <Field label="Total"><input className="input text-right font-mono font-semibold" type="number" step="0.01" value={f.total} onChange={e => importes({ total: e.target.value }, 'total')} /></Field>
-            <Field label={`Cuenta de ${f.clase === 'GASTO' ? 'gasto' : f.clase === 'ALMACEN' ? 'almacén' : 'activo'}`}>
+            <Field label={`Cuenta de ${f.clase === 'GASTO' ? 'gasto' : f.clase === 'ALMACEN' ? 'almacén' : 'activo'}`} className="col-span-2">
               <BuscadorCuenta valor={f.cuenta_gasto} anio={f.periodo_anio} clase={f.clase} onTexto={v => setF({ ...f, cuenta_gasto: v })} onElegir={c => setF({ ...f, cuenta_gasto: c.codigo })} />
               <NombreCuenta codigo={f.cuenta_gasto} anio={f.periodo_anio} />
             </Field>
-          </div>
+            </div>
+          </fieldset>
 
-          <fieldset className="mt-4 rounded-lg border border-surface-700 p-3">
+          <fieldset className="rounded-lg border border-surface-700 p-3">
             <legend className="label px-1 mb-0">Documento afecto {nota ? '(obligatorio en notas)' : '(si corresponde)'}</legend>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <Field label="Tipo"><select className="select" value={f.ref_doc_tipo} onChange={e => setF({ ...f, ref_doc_tipo: e.target.value })}>{TIPOS_DOC.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
@@ -243,8 +259,8 @@ function VentanaCompra({ compra, anio, mes, onClose, onNueva }: { compra: any | 
       <div className="flex flex-wrap items-center justify-end gap-2 mt-5 border-t border-surface-700 pt-4">
         {falta && <span className="text-xs text-slate-500 mr-auto">{falta}</span>}
         <button type="button" className="btn-secondary" disabled={ocupado} onClick={() => (editando ? onNueva() : b.descartar())}>Nuevo</button>
-        <button type="button" className="btn-primary" disabled={ocupado || editando || !!falta} onClick={() => grabar.mutate()}>{grabar.isPending && !editando ? 'Grabando…' : 'Grabar'}</button>
-        <button type="button" className="btn-primary" disabled={ocupado || !editando || !!falta} onClick={() => grabar.mutate()}>{grabar.isPending && editando ? 'Actualizando…' : 'Actualizar'}</button>
+        <button type="button" className="btn-primary" disabled={ocupado || editando || buscandoAmarre || !!falta} onClick={() => grabar.mutate()}>{grabar.isPending && !editando ? 'Grabando…' : 'Grabar'}</button>
+        <button type="button" className="btn-primary" disabled={ocupado || !editando || buscandoAmarre || !!falta} onClick={() => grabar.mutate()}>{grabar.isPending && editando ? 'Actualizando…' : 'Actualizar'}</button>
         <button type="button" className="btn-secondary text-red-600" disabled={ocupado || !editando} onClick={() => { const m = window.prompt('Motivo para eliminar esta compra (quedará anulada, con su asiento revertido)'); if (m?.trim()) eliminar.mutate(m); }}>Eliminar</button>
         <button type="button" className="btn-secondary" onClick={onClose}>Salir</button>
       </div>
@@ -278,12 +294,13 @@ export default function ComprasPage() {
   const [ventana, setVentana] = useState<any | null | undefined>(undefined);
   const [mover, setMover] = useState<any | null>(null);
   const [anuladas, setAnuladas] = useState(false);
+  const [sire, setSire] = useState(false);
   const rol = useAuthStore(s => s.user?.role);
   const edita = puede(rol, ['CONTABILIDAD']);
   const { data: filas = [], error } = useQuery({
     queryKey: ['compras', anio, mes],
     queryFn: () => q<any[]>(supabase.from('purchases')
-      .select('*, proveedor:suppliers(ruc, razon_social, tipo_doc), items:purchase_items(*), asiento:journal(numero, entrada)')
+      .select('*, proveedor:suppliers(ruc, razon_social, tipo_doc, cuenta_contable), items:purchase_items(*), asiento:journal(numero, entrada)')
       .eq('periodo_anio', anio).eq('periodo_mes', mes).order('fecha_emision', { ascending: false }).order('created_at', { ascending: false })),
   });
   const visibles = filas.filter(c => anuladas || c.estado !== 'ANULADA');
@@ -296,6 +313,7 @@ export default function ComprasPage() {
     <Page>
       <PageHeader title="Compras" subtitle={`Período ${MESES[mes - 1]} ${anio} · base ${dinero(suma.base)} · IGV ${dinero(suma.igv)} · total ${dinero(suma.total)}`}>
         <SelectorMes anio={anio} mes={mes} onChange={(a, m) => { setAnio(a); setMes(m); }} />
+        {edita && <button className="btn-secondary gap-2" onClick={() => setSire(true)}><FileUp size={16} /> Importar del SIRE</button>}
         {edita && <button className="btn-primary gap-2" onClick={() => setVentana(null)}><Plus size={16} /> Registrar compra</button>}
       </PageHeader>
       <label className="flex items-center gap-2 text-sm text-slate-600 mb-3 w-fit min-h-[32px]"><input type="checkbox" className="w-4 h-4" checked={anuladas} onChange={e => setAnuladas(e.target.checked)} /> Ver también las anuladas</label>
@@ -317,6 +335,7 @@ export default function ComprasPage() {
             </div>) }] : []),
         ]} />
       {ventana !== undefined && <VentanaCompra key={ventana?.id ?? 'nueva'} compra={ventana} anio={anio} mes={mes} onClose={() => setVentana(undefined)} onNueva={() => setVentana(null)} />}
+      {sire && <ImportarSire anio={anio} mes={mes} onClose={() => setSire(false)} />}
       {mover && <CambiarPeriodo compra={mover} onClose={() => setMover(null)} />}
     </Page>
   );

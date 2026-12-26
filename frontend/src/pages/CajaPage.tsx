@@ -6,6 +6,8 @@ import { supabase } from '@/lib/supabase';
 import { rpc, dinero, fechaHora, hoyLima } from '@/lib/db';
 import { useBorrador, AvisoBorrador } from '@/lib/borrador';
 import { Page, PageHeader, Modal, Tabla, Badge, Field, Tabs } from '@/components/ui/kit';
+import { CampoTC } from '@/components/ui/TipoCambio';
+import MovimientoCaja from '@/components/caja/MovimientoCaja';
 import LibroCaja, { CAJAS, type Caja } from '@/components/caja/LibroCaja';
 import { useAuthStore } from '@/stores/authStore';
 import { puede } from '@autobody/shared';
@@ -49,12 +51,12 @@ function NuevoCobro({ onClose }: { onClose: () => void }) {
           <option value="BCP">BCP</option><option value="BBVA">BBVA (Continental)</option></select></Field>}
         {f.medio !== 'EFECTIVO' && <Field label="N° operación"><input className="input" value={f.operacion_numero} onChange={e => setF({ ...f, operacion_numero: e.target.value })} /></Field>}
         <Field label="Moneda"><select className="select" value={f.moneda} onChange={e => setF({ ...f, moneda: e.target.value })}><option value="PEN">Soles</option><option value="USD">Dólares</option></select></Field>
-        {f.moneda === 'USD' && <Field label="Tipo de cambio"><input className="input" type="number" step="any" value={f.tipo_cambio} onChange={e => setF({ ...f, tipo_cambio: e.target.value })} /></Field>}
+        {f.moneda === 'USD' && <CampoTC fecha={f.fecha} valor={f.tipo_cambio} onChange={v => setF(p => ({ ...p, tipo_cambio: v }))} />}
         <Field label="Monto"><input className="input text-right font-mono" type="number" step="any" value={f.monto} onChange={e => setF({ ...f, monto: e.target.value })} /></Field>
         <Field label="Pagador"><input className="input" value={f.pagador} onChange={e => setF({ ...f, pagador: e.target.value })} placeholder={o?.cliente?.nombre || 'Cliente / aseguradora'} /></Field>
         <Field label="Fecha"><input className="input" type="date" value={f.fecha} onChange={e => setF({ ...f, fecha: e.target.value })} /></Field>
       </div>
-      <p className="text-xs text-slate-500 mt-3">El efectivo entra a la caja de cobranzas de su moneda. Es control interno: no genera asiento contable.</p>
+      <p className="text-xs text-slate-500 mt-3">El efectivo entra a la Caja otros de su moneda. Es control interno: no genera asiento contable.</p>
       <div className="flex justify-end gap-2 mt-4">
         <button className="btn-secondary" onClick={onClose}>Cancelar</button>
         <button className="btn-primary" disabled={m.isPending || !(Number(f.monto) > 0)} onClick={() => m.mutate()}>{m.isPending ? 'Guardando…' : 'Registrar cobro'}</button>
@@ -63,7 +65,7 @@ function NuevoCobro({ onClose }: { onClose: () => void }) {
   );
 }
 
-function Cobros() {
+function Cobranzas() {
   const [desde, setDesde] = useState(hoyLima());
   const [hasta, setHasta] = useState(hoyLima());
   const [nuevo, setNuevo] = useState(false);
@@ -123,16 +125,22 @@ function Cobros() {
   );
 }
 
+type Pestania = 'movimiento' | 'cobranzas' | 'otros' | 'chica';
 export default function CajaPage() {
   const rol = useAuthStore(s => s.user?.role);
-  const [tab, setTab] = useState<'cobros' | Caja>('cobros');
+  const [tab, setTab] = useState<Pestania>('movimiento');
+  const [moneda, setMoneda] = useState<Caja>('COBRANZAS_PEN');
   const chica = puede(rol, ['CONTABILIDAD', 'GERENCIA']);
   return (
     <Page>
-      <PageHeader title="Caja y cobranzas" subtitle="Cobros, cajas de cobranzas y caja chica" />
-      <Tabs value={tab} onChange={setTab} opciones={[{ id: 'cobros', label: 'Cobros' },
-        ...(Object.keys(CAJAS) as Caja[]).filter(c => c !== 'CHICA' || chica).map(c => ({ id: c, label: CAJAS[c] }))]} />
-      {tab === 'cobros' ? <Cobros /> : <LibroCaja key={tab} caja={tab} />}
+      <PageHeader title="Caja y cobranzas" subtitle="Movimiento general, cobranzas, caja chica y caja otros" />
+      <Tabs value={tab} onChange={setTab} opciones={[{ id: 'movimiento', label: 'Movimiento de caja' }, { id: 'cobranzas', label: 'Cobranzas' }, ...(chica ? [{ id: 'chica' as const, label: 'Caja chica' }] : []), { id: 'otros', label: 'Caja otros' }]} />
+      {tab === 'movimiento' && <MovimientoCaja />}
+      {tab === 'cobranzas' && <Cobranzas />}
+      {tab === 'chica' && <LibroCaja key="chica" caja="CHICA" />}
+      {tab === 'otros' && <>
+        <div className="flex gap-2 mb-4" role="group" aria-label="Moneda de la caja">{(['COBRANZAS_PEN', 'COBRANZAS_USD'] as Caja[]).map(c => <button key={c} className={c === moneda ? 'btn-primary' : 'btn-secondary'} aria-pressed={c === moneda} onClick={() => setMoneda(c)}>{CAJAS[c].replace('Caja otros ', '').replace(/^./, x => x.toUpperCase())}</button>)}</div>
+        <LibroCaja key={moneda} caja={moneda} /></>}
     </Page>
   );
 }

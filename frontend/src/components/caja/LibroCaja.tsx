@@ -7,14 +7,15 @@ import { rpc, q, dinero, fecha, hoyLima } from '@/lib/db';
 import { exportarExcel } from '@/lib/excel';
 import { useBorrador, AvisoBorrador } from '@/lib/borrador';
 import { Modal, Tabla, Badge, Field, Empty } from '@/components/ui/kit';
+import { CampoTC } from '@/components/ui/TipoCambio';
 import { Autocompletar, BuscadorTercero, NombreCuenta, type Cuenta } from '@/components/ui/Buscador';
 import { refrescarLibros } from '@/components/contabilidad/Asientos';
 import { useAuthStore } from '@/stores/authStore';
 import { puede } from '@autobody/shared';
 
 export type Caja = 'COBRANZAS_PEN' | 'COBRANZAS_USD' | 'CHICA';
-export const CAJAS: Record<Caja, string> = { COBRANZAS_PEN: 'Caja cobranzas soles', COBRANZAS_USD: 'Caja cobranzas dólares', CHICA: 'Caja chica' };
-const monedaDe = (c: Caja) => (c === 'COBRANZAS_USD' ? 'USD' : 'PEN');
+export const CAJAS: Record<Caja, string> = { COBRANZAS_PEN: 'Caja otros soles', COBRANZAS_USD: 'Caja otros dólares', CHICA: 'Caja chica' };
+export const monedaDe = (c: Caja) => (c === 'COBRANZAS_USD' ? 'USD' : 'PEN');
 const PERSONAS = ['Rosa', 'Noemi', 'Sra. María', 'Delia', 'CV'];
 const n = (v: any) => Number(v) || 0;
 const r2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
@@ -118,11 +119,11 @@ function Transferir({ caja, onClose }: { caja: Caja; onClose: () => void }) {
         <Field label="Hacia"><select className="select" value={f.destino} onChange={e => setF({ ...f, destino: e.target.value as Caja })}>{destinos.map(c => <option key={c} value={c}>{CAJAS[c]}</option>)}</select></Field>
         <Field label="Fecha"><input className="input" type="date" value={f.fecha} onChange={e => setF({ ...f, fecha: e.target.value })} /></Field>
         <Field label={`Sale (${monedaDe(caja) === 'USD' ? 'US$' : 'S/'})`}><input className="input text-right font-mono" type="number" step="0.01" value={f.monto} onChange={e => setF({ ...f, monto: e.target.value })} /></Field>
-        {cambia && <Field label="Tipo de cambio"><input className="input text-right font-mono" type="number" step="0.001" value={f.tipo_cambio} onChange={e => setF({ ...f, tipo_cambio: e.target.value })} /></Field>}
+        {cambia && <CampoTC fecha={f.fecha} valor={f.tipo_cambio} onChange={v => setF(p => ({ ...p, tipo_cambio: v }))} />}
         <Field label="Responsable"><input className="input" value={f.persona} onChange={e => setF({ ...f, persona: e.target.value })} /></Field>
         <Field label="Sale como" className="col-span-2"><input className="input" value={f.descripcion_salida} placeholder={sal} onChange={e => setF({ ...f, descripcion_salida: e.target.value })} /></Field>
         <Field label="Entra como" className="col-span-2">
-          <input className="input" list="caja-entradas" value={f.descripcion_entrada} placeholder={f.destino === 'CHICA' ? 'De caja otros' : `De ${CAJAS[caja].replace('Caja cobranzas', 'caja').replace('Caja', 'caja')}`} onChange={e => setF({ ...f, descripcion_entrada: e.target.value })} />
+          <input className="input" list="caja-entradas" value={f.descripcion_entrada} placeholder={f.destino === 'CHICA' ? 'De caja otros' : `De ${CAJAS[caja].replace('Caja', 'caja')}`} onChange={e => setF({ ...f, descripcion_entrada: e.target.value })} />
           <datalist id="caja-entradas"><option value="De caja otros" /><option value="Fondo de caja" /></datalist>
         </Field>
       </div>
@@ -148,7 +149,29 @@ function SaldoInicial({ caja, apertura, onClose }: { caja: Caja; apertura: Libro
 }
 
 const DENOMINACIONES: Record<string, number[]> = { PEN: [200, 100, 50, 20, 10, 5, 2, 1, 0.5, 0.2, 0.1], USD: [100, 50, 20, 10, 5, 2, 1] };
-function Arqueo({ caja, edita, onClose }: { caja: Caja; edita: boolean; onClose: () => void }) {
+/** Deja en cero la diferencia de un arqueo: con lo que faltaba registrar o con un ajuste por el sobrante o faltante. */
+function Cuadrar({ arqueo, caja, onClose }: { arqueo: any; caja: Caja; onClose: () => void }) {
+  const falta = n(arqueo.diferencia) < 0, mon = monedaDe(caja), anio = Number(String(arqueo.fecha).slice(0, 4));
+  const [f, setF] = useState({ modo: 'CORREGIDO', nota: '', cuenta: caja === 'CHICA' ? (falta ? '65.9.0.004' : '75.9.9.001') : '' });
+  const { data: ahora } = useQuery({ queryKey: ['caja', 'saldo', caja, arqueo.fecha], queryFn: () => rpc<number>('caja_saldo', { p_caja: caja, p_hasta: arqueo.fecha }) });
+  const queda = ahora == null ? null : r2(n(arqueo.contado) - n(ahora));
+  const m = useGuardar(() => rpc('caja_cuadrar_arqueo', { p_id: arqueo.id, p_modo: f.modo, p_nota: f.nota, p_cuenta: f.modo === 'AJUSTE' ? f.cuenta || null : null }), 'Arqueo cuadrado: diferencia en cero', onClose);
+  return (
+    <Modal title={`Cuadrar arqueo del ${fecha(arqueo.fecha)}`} onClose={onClose} ancho="max-w-lg">
+      <p className="text-sm mb-3">Se contó {dinero(arqueo.contado, mon)}. En ese momento {falta ? 'faltaban' : 'sobraban'} <b>{dinero(Math.abs(n(arqueo.diferencia)), mon)}</b>. Con lo registrado hasta ahora la diferencia es <b className={queda ? 'text-red-600' : 'text-green-700'}>{queda == null ? '…' : dinero(queda, mon)}</b>.</p>
+      <div className="flex flex-col gap-2 text-sm mb-3">
+        <label className="flex gap-2 items-start"><input type="radio" className="w-5 h-5" checked={f.modo === 'CORREGIDO'} onChange={() => setF({ ...f, modo: 'CORREGIDO' })} /><span><b>Ya registré lo que faltaba.</b> La diferencia tiene que estar en cero.</span></label>
+        <label className="flex gap-2 items-start"><input type="radio" className="w-5 h-5" checked={f.modo === 'AJUSTE'} onChange={() => setF({ ...f, modo: 'AJUSTE' })} /><span><b>No se encontró la causa.</b> Registrar el {falta ? 'faltante' : 'sobrante'} como movimiento de la caja.</span></label>
+      </div>
+      {f.modo === 'AJUSTE' && caja === 'CHICA' && <Field label="Cuenta contable del ajuste" className="mb-3"><Imputar cuenta={f.cuenta} compraId="" etiqueta="" anio={anio} conCompras={false} onCuenta={c => setF({ ...f, cuenta: c })} onCompra={() => {}} /></Field>}
+      <Field label="Explicación"><textarea className="input resize-none" rows={2} value={f.nota} onChange={e => setF({ ...f, nota: e.target.value })} /></Field>
+      {f.modo === 'AJUSTE' && queda != null && queda !== n(arqueo.diferencia) && <p className="text-xs text-amber-700 mt-2">Después del conteo cambió algún movimiento: revise antes de ajustar, o haga un arqueo nuevo.</p>}
+      <Pie onClose={onClose} ocupado={m.isPending} listo={!!f.nota.trim() && (f.modo === 'CORREGIDO' ? queda === 0 : caja !== 'CHICA' || !!f.cuenta)} onOk={() => m.mutate()} texto="Dejar en cero" />
+    </Modal>
+  );
+}
+
+export function Arqueo({ caja, edita, onClose }: { caja: Caja; edita: boolean; onClose: () => void }) {
   const mon = monedaDe(caja);
   const [f, setF] = useState({ fecha: hoyLima(), conteo: {} as Record<string, string>, observacion: '' });
   const b = useBorrador(`caja-arqueo-${caja}`, f, setF);
@@ -156,6 +179,8 @@ function Arqueo({ caja, edita, onClose }: { caja: Caja; edita: boolean; onClose:
   const { data: saldo } = useQuery({ queryKey: ['caja', 'saldo', caja, f.fecha], queryFn: () => rpc<number>('caja_saldo', { p_caja: caja, p_hasta: f.fecha }), enabled: !!f.fecha });
   const { data: previos = [] } = useQuery({ queryKey: ['caja', 'arqueos', caja], queryFn: () => q<any[]>(supabase.from('caja_arqueos').select('*').eq('caja', caja).order('fecha', { ascending: false }).order('id', { ascending: false }).limit(12)) });
   const dif = r2(contado - n(saldo));
+  const conta = puede(useAuthStore(s => s.user?.role), ['CONTABILIDAD']);
+  const [cuadrar, setCuadrar] = useState<any | null>(null);
   const m = useGuardar(() => rpc('caja_arquear', { p_caja: caja, p_fecha: f.fecha, p_conteo: f.conteo, p_contado: contado, p_observacion: f.observacion }), 'Arqueo guardado', () => { b.limpiar(); onClose(); });
   return (
     <Modal title={`Arqueo · ${CAJAS[caja]}`} onClose={onClose} ancho="max-w-2xl">
@@ -187,8 +212,10 @@ function Arqueo({ caja, edita, onClose }: { caja: Caja; edita: boolean; onClose:
       {previos.length > 0 && <div className="mt-5"><p className="label">Arqueos anteriores</p>
         <ul className="text-sm divide-y divide-surface-750">{previos.map(a => (
           <li key={a.id} className="py-2 flex flex-wrap gap-x-4 gap-y-1"><span className="w-20">{fecha(a.fecha)}</span><span className="font-mono">Contado {f2(a.contado)}</span><span className="font-mono text-slate-500">Sistema {f2(a.saldo_sistema)}</span>
-            <Badge tono={n(a.diferencia) ? 'rojo' : 'verde'}>{n(a.diferencia) ? `Diferencia ${f2(a.diferencia)}` : 'Cuadró'}</Badge>{a.observacion && <span className="text-xs text-slate-500 w-full">{a.observacion}</span>}</li>))}</ul></div>}
+            <Badge tono={n(a.diferencia) && !a.cuadre ? 'rojo' : 'verde'}>{!n(a.diferencia) ? 'Cuadró' : a.cuadre ? `Cuadrado (era ${f2(a.diferencia)})` : `Diferencia ${f2(a.diferencia)}`}</Badge>
+            {conta && n(a.diferencia) !== 0 && !a.cuadre && <button className="btn-secondary text-xs min-h-[30px] py-0.5" onClick={() => setCuadrar(a)}>Cuadrar</button>}{a.cuadre_nota && <span className="text-xs text-slate-500 w-full">{a.cuadre === 'AJUSTE' ? 'Ajuste' : 'Corregido'}: {a.cuadre_nota}</span>}{a.observacion && <span className="text-xs text-slate-500 w-full">{a.observacion}</span>}</li>))}</ul></div>}
       {!edita && !previos.length && <Empty>Todavía no hay arqueos</Empty>}
+      {cuadrar && <Cuadrar arqueo={cuadrar} caja={caja} onClose={() => setCuadrar(null)} />}
     </Modal>
   );
 }

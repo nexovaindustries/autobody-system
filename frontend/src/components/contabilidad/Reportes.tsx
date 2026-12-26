@@ -5,12 +5,13 @@ import { Download, FileUp, Search, CheckCircle2, AlertTriangle } from 'lucide-re
 import { rpc } from '@/lib/db';
 import { exportarExcel } from '@/lib/excel';
 import { Tabs, Field, Empty, Badge } from '@/components/ui/kit';
+import { NIVELES, SelectorNivel, TablaReporte } from '@/components/contabilidad/TablaReporte';
+import { Analitico, Detracciones, Kardex, PorDocumento, Registro } from '@/components/contabilidad/Libros';
 
 // Reportes como los del sistema anterior: Explorador, Movimiento anual y Movimiento mensual (+ exportar a Excel),
 // y la carga del Explorador del sistema anterior para mantener los datos al día hasta el corte.
 
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Setiembre', 'Octubre', 'Noviembre', 'Diciembre'];
-const NIVELES = [{ v: 1, t: 'Cuenta (2 dígitos)' }, { v: 2, t: 'Subcuenta (3 dígitos)' }, { v: 3, t: 'Divisionaria (4 dígitos)' }, { v: 4, t: 'Cuenta completa' }];
 const f2 = (v: any) => Number(v || 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const n = (v: any) => Number(v || 0);
 const iso = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -24,15 +25,19 @@ function Explorador({ anio, mes }: { anio: number; mes: number }) {
   }));
   const [aplicado, setAplicado] = useState(f);
   const [pagina, setPagina] = useState(0);
+  // 0 = asiento por asiento; de 1 a 4 = totales al nivel de cuenta elegido
+  const [nivel, setNivel] = useState(0);
   const [exportando, setExportando] = useState(false);
   const args = (lim: number, off: number) => ({
     p_desde: aplicado.desde, p_hasta: aplicado.hasta, p_tipo: aplicado.tipo || null, p_cuenta: aplicado.cuenta.trim() || null,
     p_buscar: aplicado.buscar.trim() || null, p_limite: lim, p_offset: off,
   });
   const { data: filas = [], isFetching, error } = useQuery({
-    queryKey: ['conta-explorador', aplicado, pagina],
+    queryKey: ['conta-explorador', aplicado, pagina], enabled: !nivel,
     queryFn: () => rpc<any[]>('conta_explorador', args(POR_PAGINA, pagina * POR_PAGINA)),
   });
+  const grupos = useQuery({ queryKey: ['conta-explorador', 'nivel', aplicado, nivel], enabled: nivel > 0, queryFn: () => rpc<any[]>('conta_explorador_nivel', { p_desde: aplicado.desde, p_hasta: aplicado.hasta, p_nivel: nivel,
+    p_tipo: aplicado.tipo || null, p_cuenta: aplicado.cuenta.trim() || null, p_buscar: aplicado.buscar.trim() || null }) });
   const total = Number(filas[0]?.total ?? 0);
   const buscar = () => { setPagina(0); setAplicado({ ...f }); };
 
@@ -40,7 +45,9 @@ function Explorador({ anio, mes }: { anio: number; mes: number }) {
     setExportando(true);
     try {
       const todas: any[] = [];
-      for (let off = 0; off < Math.max(total, 1); off += 5000) todas.push(...await rpc<any[]>('conta_explorador', args(5000, off)));
+      // La base entrega como máximo 1000 filas por llamada
+      for (let off = 0; off < Math.max(total, 1); off += 1000) todas.push(...await rpc<any[]>('conta_explorador', args(1000, off)));
+      if (todas.length !== total) throw new Error('Los asientos cambiaron mientras se exportaba: vuelva a intentarlo');
       const cab = ['TIPO', 'AREA', 'MES', 'VAUCHER', 'PLACA', 'CUENTA', 'RUC', 'RAZON SOCIAL', 'T.DOC.', 'SERIE', 'DOCUMENTO', 'FEC.DOC.',
         'DEBE S/.', 'HABE S/.', 'DEBE US$', 'HABE US$', 'GLOSA', 'MONEDA', 'T.CAMBIO', 'USUARIO', 'DESCRIPCION CUENTA'];
       await exportarExcel(`Explorador ${aplicado.desde} a ${aplicado.hasta}.xlsx`, [{
@@ -70,10 +77,15 @@ function Explorador({ anio, mes }: { anio: number; mes: number }) {
         <Field label="Buscar"><input className="input" value={f.buscar} onChange={e => setF({ ...f, buscar: e.target.value })} placeholder="Glosa, RUC, razón social, placa…" /></Field>
         <div className="flex gap-2">
           <button className="btn-primary flex-1 gap-1" type="submit"><Search size={15} /> Buscar</button>
-          <button className="btn-secondary gap-1" type="button" disabled={!total || exportando} onClick={exportar} title="Exportar a Excel"><Download size={15} />{exportando ? '…' : ''}</button>
+          <button className="btn-secondary gap-1" type="button" disabled={!total || exportando || nivel > 0} onClick={exportar} title="Exportar a Excel"><Download size={15} />{exportando ? '…' : ''}</button>
         </div>
+        <Field label="Nivel de cuenta" className="col-span-2"><SelectorNivel valor={nivel} onChange={setNivel} conDetalle="Asiento por asiento" /></Field>
       </form>
-      {error ? <Empty>{(error as Error).message}</Empty> : (
+      {nivel > 0 ? <TablaReporte titulo={`Explorador del ${fechaCorta(aplicado.desde)} al ${fechaCorta(aplicado.hasta)}`} archivo={`Explorador por nivel ${aplicado.desde} a ${aplicado.hasta}`} filas={grupos.data ?? []} cargando={grupos.isFetching} error={grupos.error} clave={x => x.cuenta}
+        onFila={x => { setNivel(0); setPagina(0); setF({ ...aplicado, cuenta: x.cuenta }); setAplicado({ ...aplicado, cuenta: x.cuenta }); }} extra={<span className="text-xs">Toque una cuenta para ver sus asientos.</span>}
+        cols={[{ t: 'Cuenta', v: x => x.cuenta, mono: true, ancho: 13 }, { t: 'Nombre', v: x => x.nombre, ancho: 44 }, { t: 'Líneas', v: x => String(x.lineas), ancho: 8 }, { t: 'Debe S/', v: x => x.debe, num: true, total: true }, { t: 'Haber S/', v: x => x.haber, num: true, total: true },
+          { t: 'Diferencia S/', v: x => Number(x.debe) - Number(x.haber), num: true, total: true }, { t: 'Debe US$', v: x => x.debe_me, num: true, total: true }, { t: 'Haber US$', v: x => x.haber_me, num: true, total: true }]} />
+      : error ? <Empty>{(error as Error).message}</Empty> : (
         <>
           <div className="flex flex-wrap items-center gap-3 text-sm text-slate-600">
             <span><b>{total.toLocaleString('es-PE')}</b> líneas</span>
@@ -353,13 +365,24 @@ function CargarExplorador({ anio: anioInicial }: { anio: number }) {
   );
 }
 
+const REPORTES = [
+  { id: 'explorador', label: 'Explorador' }, { id: 'analitico', label: 'Mayor analítico' }, { id: 'cobrar', label: 'Por cobrar' }, { id: 'pagar', label: 'Por pagar' }, { id: 'detracciones', label: 'Detracciones' },
+  { id: 'ventas', label: 'Registro de ventas' }, { id: 'compras', label: 'Registro de compras' }, { id: 'kardex', label: 'Kardex' }, { id: 'anual', label: 'Movimiento anual' }, { id: 'mensual', label: 'Movimiento mensual' }, { id: 'cargar', label: 'Actualizar desde el sistema anterior' },
+] as const;
 export default function ReportesContables({ anio, mes }: { anio: number; mes: number }) {
-  const [tab, setTab] = useState<'explorador' | 'anual' | 'mensual' | 'cargar'>('explorador');
+  const [tab, setTab] = useState<(typeof REPORTES)[number]['id']>('explorador');
+  const k = `${anio}-${mes}`;
   return (
     <div>
-      <Tabs value={tab} onChange={setTab} opciones={[{ id: 'explorador', label: 'Explorador' }, { id: 'anual', label: 'Movimiento anual' },
-        { id: 'mensual', label: 'Movimiento mensual' }, { id: 'cargar', label: 'Actualizar desde el sistema anterior' }]} />
-      {tab === 'explorador' && <Explorador key={`${anio}-${mes}`} anio={anio} mes={mes} />}
+      <Tabs value={tab} onChange={setTab} opciones={[...REPORTES]} />
+      {tab === 'explorador' && <Explorador key={k} anio={anio} mes={mes} />}
+      {tab === 'analitico' && <Analitico key={k} anio={anio} mes={mes} />}
+      {tab === 'cobrar' && <PorDocumento key="c" lado="COBRAR" />}
+      {tab === 'pagar' && <PorDocumento key="p" lado="PAGAR" />}
+      {tab === 'detracciones' && <Detracciones />}
+      {tab === 'ventas' && <Registro key={`v${k}`} lado="VENTA" anio={anio} mes={mes} />}
+      {tab === 'compras' && <Registro key={`c${k}`} lado="COMPRA" anio={anio} mes={mes} />}
+      {tab === 'kardex' && <Kardex key={k} anio={anio} mes={mes} />}
       {tab === 'anual' && <MovimientoAnual anio={anio} />}
       {tab === 'mensual' && <MovimientoMensual anio={anio} mes={mes} />}
       {tab === 'cargar' && <CargarExplorador anio={anio} />}

@@ -37,8 +37,11 @@ Aplicadas (registro de Supabase, `supabase_migrations`):
 | 20261226 | erp_f18b_mantenimiento_globales | `20261226_erp_f18b_mantenimiento_globales.sql`: `plantilla_mantenimiento` suma la mano de obra que el sistema anterior cobraba como monto global por sección y devuelve la base original |
 | 20261226 | erp_f19_sin_internet | `20261226_erp_f19_sin_internet.sql`: `sincronizar()` registra una sola vez lo hecho sin internet y detecta cambios de otra persona; `paquete_sin_internet()` entrega lo mínimo para trabajar sin conexión. |
 | 20261226 | erp_f20_correcciones | `20261226_erp_f20_correcciones.sql`: `editar_checkin()`, `editar_proforma()` y `editar_orden()` corrigen lo ya creado y dejan el antes y el después en `auditoria`; `proxima_ot()` muestra la O.T. que sigue; el paquete sin internet incluye los daños marcados en recepción. |
+| **sin aplicar** | erp_f21_contabilidad | `20261226_erp_f21_contabilidad.sql`: tipo de cambio diario, cuenta de amarre de clientes y proveedores, anticipos y su aplicación, pago de documentos del sistema anterior, importación del banco (Excel) y de compras (SIRE), cuadre de arqueos y movimiento general de caja, balance por nivel de cuenta, mayor analítico, por cobrar y por pagar, detracciones, registros, kardex valorizado y voucher siempre automático. |
 
 F13 a F17 se aplicaron el 26 de diciembre de 2026, junto con la Edge Function `sunat` (versión 15) y el frontend de la misma versión.
+
+F21 se despliega junto con la Edge Function `ruc` y el frontend de la misma versión. `ruc` necesita los secretos `RUC_API_URL` (https, con `{ruc}` donde va el número), `RUC_API_TOKEN` y, si se quiere, `RUC_LIMITE_DIA`; sin ellos responde que la consulta no está activada.
 
 Pendiente de pegar en el SQL Editor: `../pendiente/seguridad_parte_b.sql`
 (activa RLS en las tablas originales con reglas por rol, quita el acceso anónimo y borra `users.password`).
