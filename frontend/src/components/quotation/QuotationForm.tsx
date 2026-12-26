@@ -26,7 +26,8 @@ type TipoCliente = 'SEGURO' | 'RENTING' | 'MINERIA' | 'PARTICULAR';
 
 interface Linea {
   key: string;
-  ref?: string;                   // línea jalada de otra proforma: solo se le cambia el precio
+  ref?: string;                   // línea jalada de otra proforma: solo se le cambia el precio (y el kilometraje si lo lleva escrito)
+  km?: string; kmTexto?: string;  // kilometraje del detalle: número y tal como está escrito
   seccion: Seccion;
   origen?: string;                // zonaId|subcomponenteId de la pieza que la generó
   zonaId?: string; zonaLabel?: string; subcomponenteId?: string; subcomponenteLabel?: string;
@@ -429,6 +430,7 @@ export default function QuotationForm({ onSuccess, checkinInicial, plantilla }: 
     if (!vehiculo.placa || !vehiculo.marca || !vehiculo.modelo) return toast.error('Placa, marca y modelo son obligatorios');
     if (tipoCliente !== 'PARTICULAR' && !aseguradora) return toast.error('Elige la aseguradora / empresa que paga');
     if (lineas.some(l => !l.descripcion.trim())) return toast.error('Hay líneas sin detalle');
+    if (lineas.some(l => l.kmTexto && !n(l.km))) return toast.error('Falta el kilometraje del mantenimiento');
     if (procesando > 0) return toast.error('Espera a que terminen de procesarse las fotos');
     mutation.mutate({
       checkin_id: checkinId || undefined, numero_ot: numeroOt ?? undefined,
@@ -441,7 +443,7 @@ export default function QuotationForm({ onSuccess, checkinInicial, plantilla }: 
       notas: notas || undefined, validezDias: validez,
       tipo_servicio: mantenimiento ? 'MANTENIMIENTO' : undefined,
       origen_proforma_id: plantilla?.origen_proforma_id, origen_anterior: plantilla?.origen_anterior,
-      items: lineas.map(l => ({ ref: l.ref,
+      items: lineas.map(l => ({ ref: l.ref, km: l.ref ? l.km : undefined,
         seccion: l.seccion, descripcion: l.descripcion.trim(), zonaId: l.zonaId, zonaLabel: l.zonaLabel,
         subcomponenteId: l.subcomponenteId, subcomponenteLabel: l.subcomponenteLabel, tipoIntervencion: l.tipoIntervencion, nivelDanio: l.nivelDanio,
         cantidad: l.seccion === 'REPUESTO' ? n(l.cantidad) || 1 : undefined, medida: l.medida,
@@ -470,7 +472,7 @@ export default function QuotationForm({ onSuccess, checkinInicial, plantilla }: 
       {plantilla && (
         <div className="rounded-lg border border-brand-500/30 bg-brand-500/10 px-4 py-3 text-sm text-slate-700">
           <p className="font-semibold text-brand-700">Mantenimiento jalado de la proforma {plantilla.numero}{plantilla.placa && <> · <span className="font-mono">{plantilla.placa}</span></>}{plantilla.vehiculo && ` ${plantilla.vehiculo}`}</p>
-          <p>Escribe la placa nueva. De las {plantilla.lineas.length} líneas jaladas solo cambia el precio; lo demás se agrega como adicional. La proforma original no se toca.</p>
+          <p>Escribe la placa nueva. De las {plantilla.lineas.length} líneas jaladas solo cambia el precio (y el kilometraje, en las que lo llevan); lo demás se agrega como adicional. La proforma original no se toca.</p>
         </div>
       )}
       {/* 1. Ingreso / cliente / vehículo */}
@@ -670,13 +672,18 @@ export default function QuotationForm({ onSuccess, checkinInicial, plantilla }: 
               {porSeccion(sec.id).length === 0 && <p className="text-xs text-slate-400 p-3">Sin líneas</p>}
               {porSeccion(sec.id).map(l => l.ref ? (
                 <div key={l.key} className="grid grid-cols-12 gap-2 items-center px-3 py-2 border-b border-surface-750 last:border-b-0 min-w-[320px]">
-                  <span className="col-span-7 sm:col-span-6 text-xs text-slate-700">{l.descripcion}
+                  <span className="col-span-7 sm:col-span-6 text-xs text-slate-700">{l.kmTexto ? <>
+                    {l.descripcion.slice(0, l.descripcion.indexOf(l.kmTexto))}
+                    <input className="bg-surface-800 border border-surface-700 rounded px-2 text-xs min-h-[36px] w-20 text-right mx-1" inputMode="numeric" maxLength={7} value={l.km ?? ''}
+                      onChange={e => editarLinea(l.key, { km: e.target.value.replace(/\D/g, '') })} aria-label={`Kilometraje de ${l.descripcion}`} />
+                    {l.descripcion.slice(l.descripcion.indexOf(l.kmTexto) + l.kmTexto.length)}
+                  </> : l.descripcion}
                     <span className="sm:hidden block text-[11px] text-slate-500">{cantidadLinea(l)}</span></span>
                   <span className="hidden sm:block col-span-2 text-right text-xs text-slate-500">{cantidadLinea(l)}</span>
                   <input className={clsx(inputCls, 'col-span-3 sm:col-span-2 text-right')} type="number" step="any" min={0} value={l[campoPrecio(l)] ?? ''} placeholder="0.00"
                     onChange={e => editarLinea(l.key, { [campoPrecio(l)]: e.target.value })} aria-label={`Precio de ${l.descripcion}`} />
                   <span className="col-span-2 sm:col-span-1 text-right font-mono text-xs font-semibold text-slate-800">{totalLinea(l).toFixed(2)}</span>
-                  <Lock size={13} className="hidden sm:block col-span-1 justify-self-end mr-2 text-slate-400" aria-label="Línea jalada: solo cambia el precio" />
+                  <Lock size={13} className="hidden sm:block col-span-1 justify-self-end mr-2 text-slate-400" aria-label="Línea jalada" />
                 </div>
               ) : (
                 <div key={l.key} className="grid grid-cols-12 gap-2 items-center px-3 py-2 border-b border-surface-750 last:border-b-0 min-w-[640px]">

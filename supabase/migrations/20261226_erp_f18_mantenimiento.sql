@@ -1,8 +1,8 @@
 -- =====================================================================
 -- Autobody ERP · F18: jalar una proforma de mantenimiento a otra placa
 -- La proforma nueva copia las líneas de la original (nueva o del sistema anterior). De esas líneas solo
--- se puede cambiar el precio; lo que se sume va como adicional. La regla se cumple en la base:
--- crear_proforma arma las líneas desde la original y de lo enviado toma solo los precios.
+-- se puede cambiar el precio y el kilometraje escrito en el detalle ("… 35,000 KM"); lo que se sume va como adicional. La regla se cumple en la base:
+-- crear_proforma arma las líneas desde la original y de lo enviado toma solo los precios y el kilometraje.
 -- =====================================================================
 alter table public.quotations add column if not exists tipo_servicio text;
 alter table public.quotations add column if not exists origen_proforma_id text references public.quotations(id) on delete set null;
@@ -61,6 +61,11 @@ begin
   if v is null then raise exception 'No se encontró la proforma de origen'; end if;
   if not (v->>'mantenimiento')::boolean then raise exception 'Solo se pueden jalar proformas de mantenimiento'; end if;
   if v_lineas is null then raise exception 'La proforma % no tiene líneas para jalar', v->>'numero'; end if;
+  -- Kilometraje escrito en el detalle ("35,000 KM", "100 000 KM", "20,000 K,M"): kmTexto es como está escrito y km el número
+  select jsonb_agg(case when m.t is null then l else l || jsonb_build_object('kmTexto', m.t, 'km', regexp_replace(m.t, '\D', '', 'g')) end order by ord)
+    into v_lineas
+  from jsonb_array_elements(v_lineas) with ordinality x(l, ord)
+  left join lateral (select (regexp_match(l->>'descripcion', '([0-9](?:[0-9., ]*[0-9])?)\s*k[.,]?\s?m', 'i'))[1] t) m on true;
   return (v - 'mantenimiento') || jsonb_build_object('lineas', v_lineas);
 end $$;
 revoke execute on function public.plantilla_mantenimiento(text, text) from public, anon;
@@ -73,7 +78,7 @@ declare t jsonb; v_base jsonb; v_adic jsonb; v_enviadas int;
 begin
   if nullif(p->>'origen_proforma_id', '') is null and nullif(p->>'origen_anterior', '') is null then
     -- Proforma común: sin líneas jaladas ni adicionales
-    return p || jsonb_build_object('items', (select jsonb_agg(i - 'ref' - 'adicional' order by ord)
+    return p || jsonb_build_object('items', (select jsonb_agg(i - 'ref' - 'km' - 'adicional' order by ord)
       from jsonb_array_elements(p->'items') with ordinality x(i, ord)));
   end if;
 
@@ -83,19 +88,27 @@ begin
   if v_enviadas <> jsonb_array_length(t->'lineas')
      or exists (select 1 from jsonb_array_elements(t->'lineas') l
                 where (select count(*) from jsonb_array_elements(p->'items') i where i->>'ref' = l->>'ref') <> 1) then
-    raise exception 'Las líneas de la proforma % no se pueden quitar ni repetir: solo cambia el precio y agrega adicionales', t->>'numero';
+    raise exception 'Las líneas de la proforma % no se pueden quitar ni repetir: solo cambia el precio o el kilometraje y agrega adicionales', t->>'numero';
   end if;
   if exists (select 1 from jsonb_array_elements(p->'items') i
              where least(coalesce((i->>'costo_unitario')::numeric, 0), coalesce((i->>'costo_alternativo')::numeric, 0), coalesce((i->>'costoManoObra')::numeric, 0)) < 0) then
     raise exception 'El precio no puede ser negativo';
   end if;
 
-  select jsonb_agg((l - 'ref') || jsonb_build_object('costo_unitario', i->'costo_unitario', 'costo_alternativo', i->'costo_alternativo',
+  if exists (select 1 from jsonb_array_elements(p->'items') i where nullif(i->>'ref', '') is not null and coalesce(i->>'km', '') !~ '^[0-9]{0,7}$') then
+    raise exception 'El kilometraje debe ser un número';
+  end if;
+
+  select jsonb_agg((l - 'ref' - 'km' - 'kmTexto') || jsonb_build_object(
+           'descripcion', case when l ? 'km' and coalesce(i->>'km', '') <> '' and i->>'km' <> l->>'km'
+             then overlay(l->>'descripcion' placing to_char((i->>'km')::int, 'FM9,999,990') from position(l->>'kmTexto' in l->>'descripcion') for length(l->>'kmTexto'))
+             else l->>'descripcion' end,
+           'costo_unitario', i->'costo_unitario', 'costo_alternativo', i->'costo_alternativo',
            'costoManoObra', i->'costoManoObra') order by ord)
     into v_base
   from jsonb_array_elements(t->'lineas') with ordinality x(l, ord)
   join jsonb_array_elements(p->'items') i on i->>'ref' = l->>'ref';
-  select jsonb_agg((i - 'ref') || '{"adicional": true}'::jsonb order by ord) into v_adic
+  select jsonb_agg((i - 'ref' - 'km') || '{"adicional": true}'::jsonb order by ord) into v_adic
   from jsonb_array_elements(p->'items') with ordinality x(i, ord) where nullif(i->>'ref', '') is null;
 
   return p || jsonb_build_object('items', v_base || coalesce(v_adic, '[]'::jsonb), 'moneda', t->>'moneda', 'tipo_servicio', 'MANTENIMIENTO');
