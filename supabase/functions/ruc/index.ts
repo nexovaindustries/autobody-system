@@ -1,7 +1,7 @@
 // Edge Function "ruc": razón social, estado y condición de un RUC.
-// SUNAT no ofrece un servicio público para programas: se usa el proveedor que elija la empresa.
-//  · RUC_API_URL   dirección https con {ruc} donde va el número. Sin ella responde "no configurado"
-//  · RUC_API_TOKEN clave del proveedor (viaja como Bearer; nunca se devuelve ni se escribe en los registros)
+// SUNAT no ofrece un servicio público para programas: se usa endpoint.pe (plan gratuito: 150 consultas al mes).
+//  · RUC_API_TOKEN clave del proveedor (viaja como Bearer; nunca se devuelve ni se escribe en los registros). Sin ella responde "no activada"
+//  · RUC_API_URL   solo para usar otro proveedor: dirección https con {ruc} donde va el número
 //  · RUC_LIMITE_DIA consultas por día (100 si no se indica). Lo consultado en los últimos 7 días no gasta cupo
 // Al proveedor solo se le envía el RUC, que es un dato público. No acepta DNI.
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -12,6 +12,7 @@ const cors = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 const ROLES = ['ADMIN', 'CONTABILIDAD', 'VENTAS', 'RECEPCIONISTA'];
+const URL_BASE = 'https://api.endpoint.pe/v1/ruc/{ruc}';
 const VIGENCIA_MS = 7 * 86_400_000;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 
@@ -44,17 +45,19 @@ Deno.serve(async (req: Request) => {
     const { data: previo } = await admin.from('ruc_consultas').select('datos, consultado_en').eq('ruc', ruc).maybeSingle();
     if (previo && Date.now() - Date.parse(previo.consultado_en) < VIGENCIA_MS) return json({ datos: previo.datos });
 
-    const url = Deno.env.get('RUC_API_URL') ?? '', token = Deno.env.get('RUC_API_TOKEN') ?? '';
-    if (!url.startsWith('https://') || !url.includes('{ruc}')) return json({ error: 'La consulta automática todavía no está activada' });
+    const url = Deno.env.get('RUC_API_URL') || URL_BASE, token = Deno.env.get('RUC_API_TOKEN') ?? '';
+    if (!token || !url.startsWith('https://') || !url.includes('{ruc}')) return json({ error: 'La consulta automática todavía no está activada' });
     const { data: hayCupo, error: errCupo } = await admin.rpc('_ruc_reservar', { p_limite: Number(Deno.env.get('RUC_LIMITE_DIA')) || 100 });
     if (errCupo) throw errCupo;
     if (!hayCupo) return json({ error: 'Se llegó al límite de consultas de hoy' });
 
-    const r = await fetch(url.replaceAll('{ruc}', ruc), { headers: { Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, signal: AbortSignal.timeout(10_000), redirect: 'error' });
-    if (r.status === 404 || r.status === 422) return json({ error: 'Ese RUC no figura en SUNAT' });
+    const r = await fetch(url.replaceAll('{ruc}', ruc), { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10_000), redirect: 'error' });
+    if (r.status === 404 || r.status === 422) return json({ error: 'El servicio no encontró ese RUC' });
+    if (r.status === 402) return json({ error: 'Se terminaron las consultas gratuitas del mes' });
+    if (r.status === 429) return json({ error: 'Demasiadas consultas seguidas: espere un momento' });
     if (!r.ok) { console.error('ruc: el proveedor respondió', r.status); return json({ error: 'El servicio de consulta no respondió bien' }); }
     const datos = leerDatos(ruc, await r.json().catch(() => null));
-    if (!datos) return json({ error: 'Ese RUC no figura en SUNAT' });
+    if (!datos) return json({ error: 'El servicio no encontró ese RUC' });
     await admin.from('ruc_consultas').upsert({ ruc, datos, consultado_en: new Date().toISOString() });
     return json({ datos });
   } catch (e) {
