@@ -1,23 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Download, WifiOff, Share } from 'lucide-react';
-
-/** Aviso fijo cuando el equipo pierde la conexión (la app se abre igual, pero los datos necesitan internet). */
-export function OfflineBanner() {
-  const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
-  useEffect(() => {
-    const on = () => setOnline(true);
-    const off = () => setOnline(false);
-    window.addEventListener('online', on);
-    window.addEventListener('offline', off);
-    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); };
-  }, []);
-  if (online) return null;
-  return (
-    <div className="bg-amber-500 text-white text-xs font-semibold px-4 py-2 flex items-center justify-center gap-2" role="status">
-      <WifiOff size={14} /> Sin conexión: los datos se actualizarán cuando vuelva internet.
-    </div>
-  );
-}
+import { Download, Share } from 'lucide-react';
 
 type PromptEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
 

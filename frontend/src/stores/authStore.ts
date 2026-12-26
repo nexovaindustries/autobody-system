@@ -1,6 +1,9 @@
 import { create } from 'zustand';
 import { AuthUser } from '@autobody/shared';
-import { supabase } from '@/lib/supabase';
+import { supabase, olvidarSesionGuardada } from '@/lib/supabase';
+import { borrarLecturas, enLinea, fijarUsuario } from '@/lib/offline/red';
+import { useCola } from '@/lib/offline/cola';
+import { queryClient } from '@/lib/queryClient';
 
 interface AuthState {
   user: AuthUser | null;
@@ -17,6 +20,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   isAuthenticated: !!localStorage.getItem('token'),
 
   login: (user, token, refreshToken) => {
+    fijarUsuario(user.id);
     localStorage.setItem('token', token);
     localStorage.setItem('refreshToken', refreshToken);
     set({ user, token, isAuthenticated: true });
@@ -25,7 +29,14 @@ export const useAuthStore = create<AuthState>((set) => ({
   setUser: (user) => set({ user }),
 
   logout: () => {
-    supabase.auth.signOut().catch(() => { /* sin sesión */ });
+    // Sin internet no se puede avisar al servidor: se borra la sesión de este equipo
+    if (enLinea()) supabase.auth.signOut().then(r => { if (r.error) olvidarSesionGuardada(); }, () => olvidarSesionGuardada());
+    else olvidarSesionGuardada();
+    // Nada de lo consultado queda en el equipo; lo pendiente de enviar se conserva cifrado
+    fijarUsuario(null);
+    void borrarLecturas();
+    queryClient.clear();
+    useCola.setState({ pendientes: [], deOtros: 0, resueltos: {} });
     localStorage.removeItem('token');
     localStorage.removeItem('refreshToken');
     set({ user: null, token: null, isAuthenticated: false });

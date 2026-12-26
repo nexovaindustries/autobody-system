@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus, Printer, CheckCircle, Clock, Search, History, CopyPlus } from 'lucide-react';
 import { api } from '@/lib/api';
 import { supabase } from '@/lib/supabase';
+import { mensajeError } from '@/lib/db';
 import QuotationForm, { PlantillaMantenimiento } from '@/components/quotation/QuotationForm';
 import PrintQuotation from '@/components/quotation/PrintQuotation';
 import HistorialAnterior from '@/components/historial/HistorialAnterior';
@@ -13,6 +14,8 @@ import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import clsx from 'clsx';
 import { toast } from 'react-hot-toast';
+import { useCola, archivosLocales } from '@/lib/offline/cola';
+import { leerPaquete } from '@/lib/offline/paquete';
 
 export default function QuotationsPage() {
   const [historial, setHistorial] = useState(false);
@@ -28,7 +31,7 @@ export default function QuotationsPage() {
 
   const queryClient = useQueryClient();
 
-  const { data, refetch } = useQuery({
+  const { data, refetch, isError } = useQuery({
     queryKey: ['quotations', page, search],
     queryFn: () => api.get('/quotations', { params: { page, limit: 20, search: search || undefined } }).then(r => r.data),
     enabled: !showForm,
@@ -83,8 +86,21 @@ export default function QuotationsPage() {
   // Mantenimiento: abre una proforma nueva con las líneas de otra (nueva o del sistema anterior)
   const jalar = async (origen: { p_proforma?: string; p_anterior?: string }) => {
     const { data: p, error } = await supabase.rpc('plantilla_mantenimiento', origen);
-    if (error) { toast.error(error.message); return; }
-    setPlantilla(p as PlantillaMantenimiento); setHistorial(false); setShowForm(true);
+    let plantillaDatos = p;
+    if (error) {
+      // Sin internet: las de mantenimiento más recientes están guardadas en el equipo
+      plantillaDatos = (await leerPaquete())?.plantillas.find(x => origen.p_proforma ? x.origen_proforma_id === origen.p_proforma : x.origen_anterior === origen.p_anterior);
+      if (!plantillaDatos) { toast.error(mensajeError(error)); return; }
+    }
+    setPlantilla(plantillaDatos as PlantillaMantenimiento); setHistorial(false); setShowForm(true);
+  };
+  const sinEnviar = useCola(s => s.pendientes).filter(p => p.tipo === 'PROFORMA' && !p.resultado);
+  const imprimirPendiente = async (id: string) => {
+    const p = useCola.getState().pendientes.find(x => x.id === id);
+    if (!p?.vista) { toast.error('Esa proforma ya se envió: búscala en la lista'); return; }
+    const fotos = (await archivosLocales(id)).map(a => ({ id: a.nombre, url: a.url, zonaLabel: a.meta?.zonaLabel }));
+    setPrintQuotation({ ...p.vista, fotos, createdBy: { name: useAuthStore.getState().user?.name } });
+    imprimirCuandoCargue();
   };
   const cerrarForm = () => { setShowForm(false); setPlantilla(null); };
 
@@ -103,7 +119,9 @@ export default function QuotationsPage() {
         <QuotationForm checkinInicial={plantilla ? null : checkinParam} plantilla={plantilla} onSuccess={(newQ: any) => {
           cerrarForm();
           refetch(); 
-          if (newQ && newQ.id) {
+          if (newQ?.pendiente) {
+            void imprimirPendiente(newQ.pendiente);
+          } else if (newQ && newQ.id) {
             // Se vuelve a leer para traer las fotos recién subidas (con enlace temporal)
             handlePrint(newQ.id);
           }
@@ -146,11 +164,25 @@ export default function QuotationsPage() {
         </div>
       </div>
 
+      {sinEnviar.length > 0 && (
+        <div className="card p-4 mb-4 border-amber-300">
+          <p className="label">Sin enviar ({sinEnviar.length})</p>
+          {sinEnviar.map(p => (
+            <div key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5 text-sm">
+              <span className="font-mono font-semibold text-amber-800">{p.provisional}</span>
+              <span className="flex-1 min-w-[160px]">{p.titulo}</span>
+              <span className="font-mono">{simboloMoneda(p.vista?.moneda)} {Number(p.vista?.total ?? 0).toFixed(2)}</span>
+              <button onClick={() => imprimirPendiente(p.id)} className="btn-secondary px-3 gap-1.5 text-sm"><Printer size={16} /> Imprimir</button>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Tarjetas (celular / tablet vertical) */}
       <div className="lg:hidden flex flex-col gap-3 mb-4">
         {quotations.length === 0 && (
           <div className="card p-8 text-center text-slate-500">
-            No se encontraron proformas. <button onClick={() => setShowForm(true)} className="text-brand-600 underline">Crear la primera</button>
+            {isError ? 'No se pudo cargar la lista. Se mostrará al volver internet.' : <>No se encontraron proformas. <button onClick={() => setShowForm(true)} className="text-brand-600 underline">Crear la primera</button></>}
           </div>
         )}
         {quotations.map((q: any) => (
@@ -228,7 +260,7 @@ export default function QuotationsPage() {
               {quotations.length === 0 && (
                 <tr>
                   <td colSpan={8} className="text-center py-12 text-slate-500">
-                    No se encontraron proformas. <button onClick={() => setShowForm(true)} className="text-brand-600 hover:underline">Crear la primera</button>
+                    {isError ? 'No se pudo cargar la lista. Se mostrará al volver internet.' : <>No se encontraron proformas. <button onClick={() => setShowForm(true)} className="text-brand-600 hover:underline">Crear la primera</button></>}
                   </td>
                 </tr>
               )}

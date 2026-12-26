@@ -16,9 +16,11 @@ import { Baremo, DEFAULT_BAREMO, horasPara, redondear2, NivelDanio, categoriaDe,
 import { comprimirImagen, formatoKB } from '@/lib/imagenes';
 import { simboloMoneda } from '@/lib/moneda';
 import {
-  leerSetting, TIPOS_CLIENTE, SEVERIDADES, Tarifario, TARIFARIO_DEFECTO, Severidades, SEVERIDADES_DEFECTO, Tiempos, TIEMPOS_DEFECTO,
+  leerSetting, leerOPaquete, TIPOS_CLIENTE, SEVERIDADES, Tarifario, TARIFARIO_DEFECTO, Severidades, SEVERIDADES_DEFECTO, Tiempos, TIEMPOS_DEFECTO,
 } from '@/lib/db';
 import { useBorrador, AvisoBorrador } from '@/lib/borrador';
+import { enviar, useCola } from '@/lib/offline/cola';
+import { useRed } from '@/lib/offline/red';
 import clsx from 'clsx';
 
 type Seccion = 'REPUESTO' | 'PLANCHADO' | 'PINTURA' | 'MECANICA';
@@ -98,7 +100,7 @@ export default function QuotationForm({ onSuccess, checkinInicial, plantilla }: 
   const queryClient = useQueryClient();
 
   // ─── Configuración ───
-  const { data: cfg } = useQuery({
+  const { data: cfg, isError: sinCfg } = useQuery({
     queryKey: ['cfg-proforma'],
     queryFn: async () => ({
       baremo: (await api.get('/settings/baremo')).data.data as Baremo,
@@ -115,14 +117,22 @@ export default function QuotationForm({ onSuccess, checkinInicial, plantilla }: 
 
   const { data: pagadores = [] } = useQuery({
     queryKey: ['pagadores'],
-    queryFn: async () => (await supabase.from('pagadores').select('id, nombre, tipo, moneda, tarifa_pano, tarifa_hora').eq('activo', true).order('nombre')).data ?? [],
+    queryFn: () => leerOPaquete<any[]>(supabase.from('pagadores').select('id, nombre, tipo, moneda, tarifa_pano, tarifa_hora').eq('activo', true).order('nombre'), p => p.pagadores),
   });
-  const { data: ingresos = [] } = useQuery({
+  const { data: ingresosBase = [] } = useQuery({
     queryKey: ['ingresos-sin-proforma'],
-    queryFn: async () => (await supabase.from('vehicle_checkins')
+    queryFn: () => leerOPaquete<any[]>(supabase.from('vehicle_checkins')
       .select('id, numero_ot, fecha, tipo_cliente, aseguradora, empresa_flota, severidad, contacto, kilometraje, cliente:customers(nombre, dni_ruc, telefono, email), vehiculo:vehicles(placa, marca, modelo, anio, color, tipo)')
-      .is('cotizacion_id', null).neq('indicador', 'ANULADO').order('fecha', { ascending: false }).limit(60)).data ?? [],
+      .is('cotizacion_id', null).neq('indicador', 'ANULADO').order('fecha', { ascending: false }).limit(60), p => p.ingresos),
   });
+  // Ingresos registrados sin internet en este equipo: se pueden usar antes de que tengan O.T.
+  const red = useRed(s => s.enLinea);
+  const pendientes = useCola(s => s.pendientes), resueltos = useCola(s => s.resueltos);
+  const ingresos = useMemo(() => {
+    const usados = new Set(pendientes.filter(p => p.tipo === 'PROFORMA').flatMap(p => [p.payload.checkin_op, p.payload.checkin_id]).filter(Boolean));
+    return [...pendientes.filter(p => p.tipo === 'INGRESO' && !usados.has(p.id)).map(p => ({ ...p.vista, id: `op:${p.id}`, numero_ot: null, provisional: p.provisional })),
+      ...ingresosBase.filter((i: any) => !usados.has(i.id))];
+  }, [ingresosBase, pendientes]);
 
   // ─── Cabecera ───
   const [checkinId, setCheckinId] = useState<string>('');
@@ -206,6 +216,12 @@ export default function QuotationForm({ onSuccess, checkinInicial, plantilla }: 
     setAseguradora(t === 'PARTICULAR' ? 'Particular' : '');
     aplicarTarifa(t);
   };
+
+  // El ingreso elegido se envió mientras se hacía la proforma: ya tiene O.T.
+  useEffect(() => {
+    const r = checkinId.startsWith('op:') ? resueltos[checkinId.slice(3)] : null;
+    if (r) { setCheckinId(r.id); setNumeroOt(r.numero_ot); }
+  }, [checkinId, resueltos]);
 
   // Precarga desde un ingreso (check-in)
   const usarIngreso = (id: string) => {
@@ -411,15 +427,34 @@ export default function QuotationForm({ onSuccess, checkinInicial, plantilla }: 
   };
 
   // ─── Guardar ───
+  // Proforma tal como se imprime mientras no tiene número definitivo (la registrada la calcula la base)
+  const vistaProvisional = (p: any, provisional: string) => ({
+    ...p, numero: provisional, numero_ot: p.numero_ot ?? null, formato: 3, createdAt: new Date().toISOString(),
+    fecha_entrega_estimada: new Date(Date.now() - 5 * 3600_000 + ((p.dias_repuestos || 0) + p.dias_trabajo + (p.dias_mecanico || 0)) * 86_400_000).toISOString().slice(0, 10),
+    subtotal: valorVenta, descuento, igv, total, vehiculo: { ...p.vehiculo, kilometraje: p.vehiculo.kilometraje || null },
+    items: p.items.map((i: any, k: number) => ({ ...i, id: lineas[k].key, orden: k, subtotal: totalLinea(lineas[k]) })),
+  });
   const mutation = useMutation({
-    mutationFn: (data: unknown) => api.post('/quotations', data).then(r => r.data),
-    onSuccess: (data) => {
+    mutationFn: async ({ fotos: adjuntas, ...p }: any) => {
+      const op = String(p.checkin_id ?? '').startsWith('op:') ? { checkin_op: p.checkin_id.slice(3), checkin_id: undefined } : {};
+      const payload = { ...p, ...op };
+      const r = await enviar('PROFORMA', `${p.vehiculo.placa} · ${p.cliente.nombre}`, payload,
+        adjuntas.map((x: any) => ({ nombre: crypto.randomUUID(), tipo: x.tipo, blob: x.blob, meta: { zonaId: x.zonaId, zonaLabel: x.zonaLabel, width: x.width, height: x.height } })),
+        prov => vistaProvisional(payload, prov));
+      return r;
+    },
+    onSuccess: (r) => {
       borrador.limpiar();
-      toast.success(`Proforma ${data.data.numero} creada`);
-      if (data.data.fotosFallidas > 0) toast.error(`${data.data.fotosFallidas} foto(s) no se pudieron subir`);
+      if (!r.enviado) {
+        toast.success(`Proforma guardada en este equipo como ${r.provisional}. Se enviará al volver internet`, { duration: 7000 });
+        onSuccess?.({ pendiente: r.id });
+        return;
+      }
+      toast.success(`Proforma ${r.resultado.numero} creada`);
+      if (r.fotosPendientes) toast(`${r.fotosPendientes} foto(s) se terminarán de subir en segundo plano`, { icon: '📷' });
       queryClient.invalidateQueries({ queryKey: ['quotations'] });
       queryClient.invalidateQueries({ queryKey: ['ingresos-sin-proforma'] });
-      onSuccess?.(data.data);
+      onSuccess?.(r.resultado);
     },
     onError: (err: any) => toast.error(err?.response?.data?.error || err?.message || 'Error al crear la proforma'),
   });
@@ -432,6 +467,7 @@ export default function QuotationForm({ onSuccess, checkinInicial, plantilla }: 
     if (tipoCliente !== 'PARTICULAR' && !aseguradora) return toast.error('Elige la aseguradora / empresa que paga');
     if (lineas.some(l => !l.descripcion.trim())) return toast.error('Hay líneas sin detalle');
     if (lineas.some(l => l.kmTexto && !n(l.km))) return toast.error('Falta el kilometraje del mantenimiento');
+    if (sinCfg && !red) return toast.error('Este equipo no tiene guardadas las tarifas del taller. Conéctate un momento a internet y vuelve a guardar: lo escrito no se pierde');
     if (procesando > 0) return toast.error('Espera a que terminen de procesarse las fotos');
     mutation.mutate({
       checkin_id: checkinId || undefined, numero_ot: numeroOt ?? undefined,
@@ -488,7 +524,7 @@ export default function QuotationForm({ onSuccess, checkinInicial, plantilla }: 
             <select className="select" value={checkinId} onChange={e => usarIngreso(e.target.value)}>
               <option value="">Sin ingreso previo (O.T. al aprobar)</option>
               {ingresos.map((ck: any) => (
-                <option key={ck.id} value={ck.id}>O.T. {ck.numero_ot} · {ck.vehiculo?.placa} · {ck.cliente?.nombre}</option>
+                <option key={ck.id} value={ck.id}>{ck.numero_ot ? `O.T. ${ck.numero_ot}` : `${ck.provisional} (sin enviar)`} · {ck.vehiculo?.placa} · {ck.cliente?.nombre}</option>
               ))}
             </select>
           </label>

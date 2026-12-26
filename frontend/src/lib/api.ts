@@ -1,4 +1,6 @@
 import { supabase } from './supabase';
+import { leerPaquete } from './offline/paquete';
+import { esSinRed } from './offline/red';
 import { mergeBaremo, redondear2 } from './baremo';
 import { enSoles } from './moneda';
 
@@ -10,18 +12,6 @@ const errorRpc = (error: any) => ({ data: { success: false, error: (error?.messa
 
 // Helper to simulate network latency
 const delay = (ms = 100) => new Promise(resolve => setTimeout(resolve, ms));
-
-// Generate a UUID v4 (Supabase tables created via Prisma don't have DEFAULT gen_random_uuid())
-const generateUUID = (): string => {
-  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
-    return crypto.randomUUID();
-  }
-  // Fallback for environments without crypto.randomUUID
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const r = Math.random() * 16 | 0;
-    return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
-  });
-};
 
 // Id del usuario con sesión (Supabase Auth). Es el mismo id de public.users.
 const getUserIdFromSession = async (): Promise<string | null> => {
@@ -490,7 +480,11 @@ class ApiMockClient {
     // 8. GET /settings/baremo  (baremo de horas hombre + valor hora)
     if (path === '/settings/baremo') {
       const { data: row, error } = await supabase.from('settings').select('value').eq('key', 'baremo_hh').maybeSingle();
-      if (error) throw new Error(error.message);
+      if (error) {
+        const p = await leerPaquete();
+        if (!p) throw new Error(error.message);
+        return { data: { success: true, data: mergeBaremo(p.ajustes.baremo_hh) } };
+      }
       return { data: { success: true, data: mergeBaremo(row?.value as any) } };
     }
 
@@ -534,6 +528,9 @@ class ApiMockClient {
         email: correo,
         password,
       });
+      if (error && esSinRed(error)) {
+        return { data: { success: false, error: 'Sin internet: para entrar hace falta conexión. Puedes compartir internet desde tu celular' } };
+      }
       if (error || !auth.session) {
         return { data: { success: false, error: 'Credenciales incorrectas' } };
       }
@@ -577,39 +574,6 @@ class ApiMockClient {
         return { data: { success: false, error: 'Datos inválidos' } };
       }
       return invocarUsuarios({ action: 'create', name, dni, role });
-    }
-
-    // 4. POST /quotations  (una sola transacción en la base: crear_proforma)
-    if (path === '/quotations') {
-      const { fotos, ...payload } = data || {};
-      const { data: creada, error } = await supabase.rpc('crear_proforma', { p: payload });
-      if (error) return errorRpc(error);
-
-      // Fotos (ya comprimidas en el navegador): Storage + referencia en quotation_photos
-      const createdById = await getUserIdFromSession();
-      let fotosFallidas = 0;
-      for (const foto of (fotos || [])) {
-        const ext = foto.tipo === 'image/jpeg' ? 'jpg' : 'webp';
-        const fotoPath = `${creada.id}/${generateUUID()}.${ext}`;
-        const { error: upErr } = await supabase.storage.from(BUCKET_FOTOS).upload(fotoPath, foto.blob, {
-          contentType: foto.tipo, cacheControl: '31536000', upsert: false,
-        });
-        if (upErr) { fotosFallidas++; continue; }
-        const { error: rowErr } = await supabase.from('quotation_photos').insert({
-          id: generateUUID(),
-          cotizacionId: creada.id,
-          zonaId: foto.zonaId || null,
-          zonaLabel: foto.zonaLabel || null,
-          path: fotoPath,
-          bytes: foto.blob.size,
-          width: foto.width,
-          height: foto.height,
-          createdById,
-        });
-        if (rowErr) fotosFallidas++;
-      }
-
-      return { data: { success: true, data: { id: creada.id, numero: creada.numero, fotos: [], fotosFallidas } } };
     }
 
     // 5. POST /orders  (aprobar proforma = crear orden, en una transacción: aprobar_proforma)

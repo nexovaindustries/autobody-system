@@ -3,6 +3,8 @@ import { useQuery } from '@tanstack/react-query';
 import { Search, CopyPlus } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { Modal, Badge, Empty } from '@/components/ui/kit';
+import { useRed } from '@/lib/offline/red';
+import { leerPaquete } from '@/lib/offline/paquete';
 
 const f2 = (n: any) => n == null ? '' : Number(n).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const sim = (m?: string | null) => (m === 'USD' ? 'US$' : 'S/');
@@ -15,9 +17,13 @@ export default function HistorialAnterior({ onClose, busquedaInicial = '', onJal
   const [abierto, setAbierto] = useState<string | null>(null);
   const termino = q.trim().toUpperCase();
 
+  const red = useRed(s => s.enLinea);
+  // Sin internet solo se ven los mantenimientos recientes guardados en el equipo
   const { data: lista = [], isFetching } = useQuery({
-    queryKey: ['pres-anteriores', termino, soloMant],
+    queryKey: ['pres-anteriores', termino, soloMant, red],
     queryFn: async () => {
+      if (!red) return ((await leerPaquete())?.plantillas ?? []).filter(p => p.origen_anterior && `${p.numero} ${p.placa} ${p.vehiculo}`.toUpperCase().includes(termino))
+        .map(p => ({ numero: p.numero, placa: p.placa, marca: p.vehiculo, cliente_nombre: 'Mantenimiento', moneda: p.moneda, total: Number(p.base) * 1.18 }));
       let consulta = supabase.from('presupuestos_anteriores')
         .select('numero, fecha, cliente_nombre, cliente_doc, placa, marca, modelo, pagador, situacion, moneda, total, tipo_servicio')
         .order('numero', { ascending: false }).limit(60);
@@ -92,11 +98,11 @@ export default function HistorialAnterior({ onClose, busquedaInicial = '', onJal
         </div>
       ) : (
         <>
-          <p className="text-xs text-slate-500 mb-2">{isFetching ? 'Buscando…' : `${lista.length}${lista.length === 60 ? '+' : ''} resultado(s)`} · consulta de solo lectura</p>
+          <p className="text-xs text-slate-500 mb-2">{isFetching ? 'Buscando…' : `${lista.length}${lista.length === 60 ? '+' : ''} resultado(s)`} · {red ? 'consulta de solo lectura' : `sin internet: solo mantenimientos recientes guardados en este equipo${onJalar ? '; toca uno para jalarlo' : ''}`}</p>
           {!lista.length && !isFetching ? <Empty>Sin resultados</Empty> : (
             <div className="flex flex-col divide-y divide-surface-800 border border-surface-800 rounded-lg">
               {(lista as any[]).map(p => (
-                <button key={p.numero} className="text-left px-3 py-2.5 hover:bg-surface-800 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm" onClick={() => setAbierto(p.numero)}>
+                <button key={p.numero} className="text-left px-3 py-2.5 hover:bg-surface-800 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm" onClick={() => (red ? setAbierto(p.numero) : onJalar?.(p.numero))}>
                   <span className="font-mono font-semibold w-16">{p.numero}</span>
                   <span className="font-mono w-20">{p.placa}</span>
                   <span className="flex-1 min-w-[160px]">{p.cliente_nombre ?? p.cliente_doc}<span className="text-xs text-slate-500"> · {[p.marca, p.modelo].filter(Boolean).join(' ')}</span></span>

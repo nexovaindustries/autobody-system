@@ -4,6 +4,8 @@ import {
   LayoutDashboard, FileText, ClipboardList, Users, LogOut, Wrench, Timer, CarFront, Wallet, Receipt, ShoppingCart,
   BookOpen, ParkingSquare, Smile, Contact, Settings, MoreHorizontal, X, Warehouse, Building2, UserRound,
 } from 'lucide-react';
+import { useCola } from '@/lib/offline/cola';
+import { enLinea } from '@/lib/offline/red';
 import { useAuthStore } from '@/stores/authStore';
 import { motion } from 'motion/react';
 import clsx from 'clsx';
@@ -45,6 +47,11 @@ export const GRUPOS: { titulo: string; items: Item[] }[] = [
 ];
 
 const visible = (item: Item, rol?: string) => !item.roles || rol === 'ADMIN' || (!!rol && item.roles.includes(rol));
+const confirmarSalida = () => {
+  const n = useCola.getState().pendientes.length;
+  if (n) return window.confirm(`Tienes ${n} registro(s) sin enviar. Se quedan guardados en este equipo y se enviarán cuando vuelvas a entrar con tu usuario. ¿Cerrar sesión?`);
+  return enLinea() || window.confirm('No hay internet. Si cierras sesión no podrás volver a entrar hasta que haya conexión. ¿Cerrar sesión?');
+};
 const itemsVisibles = (rol?: string) => GRUPOS.flatMap(g => g.items).filter(i => visible(i, rol));
 
 export default function Sidebar() {
@@ -94,7 +101,7 @@ export default function Sidebar() {
           <p className="text-xs font-semibold text-slate-800 truncate">{user?.name}</p>
           <p className="text-[10px] text-slate-500">{user?.role}</p>
         </div>
-        <button onClick={() => { logout(); navigate('/login'); }}
+        <button onClick={() => { if (confirmarSalida()) { logout(); navigate('/login'); } }}
           className="flex items-center gap-3 w-full px-3 py-3 rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-500/10 transition-all min-h-[44px]">
           <LogOut size={18} className="flex-shrink-0" />
           <span className="hidden lg:block text-sm">Cerrar sesión</span>
@@ -116,7 +123,7 @@ export function MobileHeader() {
         </div>
         <div className="flex items-center gap-2">
           <span className="text-xs text-slate-500 max-w-[120px] truncate">{user?.name}</span>
-          <button onClick={() => { logout(); navigate('/login'); }} className="w-10 h-10 rounded-lg flex items-center justify-center text-slate-500 active:bg-red-500/10" aria-label="Cerrar sesión"><LogOut size={18} /></button>
+          <button onClick={() => { if (confirmarSalida()) { logout(); navigate('/login'); } }} className="w-10 h-10 rounded-lg flex items-center justify-center text-slate-500 active:bg-red-500/10" aria-label="Cerrar sesión"><LogOut size={18} /></button>
         </div>
       </div>
     </header>
