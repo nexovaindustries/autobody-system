@@ -114,7 +114,8 @@ declare v_comercial boolean := public.tiene_rol('RECEPCIONISTA', 'VENTAS'); v_pl
 begin
   if not public.es_personal() then raise exception 'Sin permiso'; end if;
   if v_comercial then
-    for x in select q.id nueva, null::text anterior from (select id from public.quotations where tipo_servicio = 'MANTENIMIENTO' order by "createdAt" desc limit 40) q
+    for x in select q.id nueva, null::text anterior from (select id from public.quotations qm where tipo_servicio = 'MANTENIMIENTO'
+        and exists (select 1 from public.quotation_items i where i."cotizacionId" = qm.id) order by "createdAt" desc limit 40) q
       union all select null, a.numero from (select pa.numero from public.presupuestos_anteriores pa where pa.tipo_servicio ilike '%MANTENIMIENTO%' and pa.total > 0
         and exists (select 1 from public.presupuestos_anteriores_items i where i.numero = pa.numero) order by pa.numero desc limit 60) a
     loop v_plant := v_plant || public.plantilla_mantenimiento(x.nueva, x.anterior); end loop;
