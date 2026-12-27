@@ -46,7 +46,7 @@ export default function AppLayout() {
     })();
 
     const { data: sub } = supabase.auth.onAuthStateChange((evento) => {
-      if (evento === 'SIGNED_OUT') logout();
+      if (evento === 'SIGNED_OUT') logout(true);
     });
     return () => { activo = false; sub.subscription.unsubscribe(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
