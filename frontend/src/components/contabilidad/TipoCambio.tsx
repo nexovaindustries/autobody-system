@@ -2,7 +2,7 @@ import { Cargando } from '@/components/ui/Cargando';
 import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
-import { Download, FileUp, Pencil, Plus } from 'lucide-react';
+import { Download, FileUp, Pencil, Plus, RefreshCw } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { rpc, q, hoyLima } from '@/lib/db';
 import { exportarExcel } from '@/lib/excel';
@@ -73,10 +73,31 @@ function Importar({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** Trae el del día desde SUNAT. También entra solo cada mañana; lo escrito a mano no se pisa. */
+function useSunat() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      const { data, error } = await supabase.functions.invoke('tipo-cambio', { body: { accion: 'traer' } });
+      if (error || !data) throw new Error('No se pudo conectar. Intente de nuevo');
+      if (data.error) throw new Error(data.error);
+      return data as { fecha: string; compra: number; venta: number; resultado: string };
+    },
+    onSuccess: r => {
+      const t = `SUNAT ${largo(r.fecha)}: compra ${r.compra.toFixed(3)}, venta ${r.venta.toFixed(3)}`;
+      if (r.resultado === 'SE_RESPETA_MANUAL') toast(`${t}. Ese día está registrado con otro valor y no se cambió: corríjalo con el lápiz si corresponde`, { icon: '⚠️', duration: 9000 });
+      else toast.success(r.resultado === 'IGUAL' ? `${t}. Ya estaba` : t);
+      qc.invalidateQueries({ queryKey: ['tipos-cambio'] }); qc.invalidateQueries({ queryKey: ['tipo-cambio'] });
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+}
+
 export default function TipoCambio({ anio, mes }: { anio: number; mes: number }) {
   const edita = puede(useAuthStore(s => s.user?.role), ['CONTABILIDAD']);
   const [dia, setDia] = useState<Dia | null>(null);
   const [importar, setImportar] = useState(false);
+  const sunat = useSunat();
   const pref = `${anio}-${String(mes).padStart(2, '0')}`, dias = new Date(Date.UTC(anio, mes, 0)).getUTCDate(), hoy = hoyLima();
   const { data = [], isLoading, error } = useQuery({ queryKey: ['tipos-cambio', anio, mes], queryFn: () => q<any[]>(supabase.from('tipos_cambio').select('fecha, compra, venta, fuente, updated_at').gte('fecha', `${pref}-01`).lte('fecha', `${pref}-${String(dias).padStart(2, '0')}`).order('fecha')) });
   const { data: ultimo } = useQuery({ queryKey: ['tipos-cambio', 'ultimo'], queryFn: async () => (await q<any[]>(supabase.from('tipos_cambio').select('fecha, compra, venta').order('fecha', { ascending: false }).limit(1)))[0] ?? null });
@@ -90,6 +111,7 @@ export default function TipoCambio({ anio, mes }: { anio: number; mes: number })
         <p className="text-sm text-slate-600">{ultimo ? <>Último registrado: <b>{largo(ultimo.fecha)}</b> · compra <b className="font-mono">{Number(ultimo.compra).toFixed(3)}</b> · venta <b className="font-mono">{Number(ultimo.venta).toFixed(3)}</b></> : 'Todavía no hay tipos de cambio'}</p>
         <div className="flex flex-wrap gap-2 ml-auto">
           <button className="btn-secondary gap-1" disabled={!data.length} onClick={excel}><Download size={16} /> Excel</button>
+          {edita && <button className="btn-secondary gap-1" disabled={sunat.isPending} onClick={() => sunat.mutate()}><RefreshCw size={16} className={sunat.isPending ? 'animate-spin' : ''} /> Traer de SUNAT</button>}
           {edita && <button className="btn-secondary gap-1" onClick={() => setImportar(true)}><FileUp size={16} /> Cargar varios días</button>}
           {edita && <button className="btn-primary gap-1" onClick={() => setDia({ fecha: hoy, compra: '', venta: '' })}><Plus size={16} /> Registrar día</button>}
         </div>
@@ -101,11 +123,11 @@ export default function TipoCambio({ anio, mes }: { anio: number; mes: number })
           <tbody>{filas.map(f => { const x = porDia.get(f); return (
             <tr key={f} className="table-row"><td className="px-4 py-2 whitespace-nowrap"><span className="text-slate-500 inline-block w-9">{DIAS[new Date(`${f}T12:00:00Z`).getUTCDay()]}</span> {largo(f)}</td>
               <td className="px-3 text-right font-mono">{x ? Number(x.compra).toFixed(3) : '—'}</td><td className="px-3 text-right font-mono font-semibold">{x ? Number(x.venta).toFixed(3) : '—'}</td>
-              <td className="px-3">{x ? <span className="text-xs text-slate-500">{x.fuente === 'MANUAL' ? 'Escrito a mano' : x.fuente === 'IMPORTADO' ? 'Cargado de archivo' : 'Sistema anterior'}</span> : <Badge tono="ambar">Falta</Badge>}</td>
+              <td className="px-3">{x ? <span className="text-xs text-slate-500">{x.fuente === 'SUNAT' ? 'SUNAT' : x.fuente === 'MANUAL' ? 'Escrito a mano' : x.fuente === 'IMPORTADO' ? 'Cargado de archivo' : 'Sistema anterior'}</span> : <Badge tono="ambar">Falta</Badge>}</td>
               <td className="px-3 text-right">{edita && <button className="btn-ghost px-2 min-h-[32px]" aria-label={`Editar ${largo(f)}`} onClick={() => setDia({ fecha: f, compra: x ? String(Number(x.compra)) : '', venta: x ? String(Number(x.venta)) : '' })}><Pencil size={14} /></button>}</td></tr>); })}</tbody>
         </table></div>
       )}
-      <p className="text-xs text-slate-500 mt-3 max-w-3xl">Al registrar una venta, compra o cobro en dólares se carga solo el tipo de cambio <b>venta</b> de su fecha, también si la fecha es anterior.</p>
+      <p className="text-xs text-slate-500 mt-3 max-w-3xl">El del día se trae solo de SUNAT. Lo que escriba a mano no se reemplaza. Al registrar una venta, compra o cobro en dólares se carga solo el tipo de cambio <b>venta</b> de su fecha, también si la fecha es anterior.</p>
       {dia && <Editar dia={dia} onClose={() => setDia(null)} />}
       {importar && <Importar onClose={() => setImportar(false)} />}
     </>

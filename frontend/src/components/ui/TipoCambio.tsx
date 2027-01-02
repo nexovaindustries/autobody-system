@@ -1,6 +1,8 @@
 import React, { useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { rpc, fecha as f_, hoyLima } from '@/lib/db';
+import { rpc, q, fecha as f_, hoyLima } from '@/lib/db';
+import { supabase } from '@/lib/supabase';
+import type { DiaTC } from '@/lib/dolares';
 import { Field } from '@/components/ui/kit';
 
 export interface TC { fecha: string; compra: number; venta: number; exacto: boolean; vigente: boolean }
@@ -8,6 +10,19 @@ export const useTipoCambio = (fecha: string, activo = true) => useQuery({
   queryKey: ['tipo-cambio', fecha], enabled: activo && /^\d{4}-\d{2}-\d{2}$/.test(fecha), staleTime: 5 * 60_000,
   queryFn: () => rpc<TC | null>('tipo_cambio_fecha', { p_fecha: fecha }),
 });
+
+/** Tipos de cambio que cubren las fechas de unos asientos (con 5 días de margen, por feriados). */
+export function useDiasTC(fechas: string[]) {
+  const orden = [...new Set(fechas.map(f => f.slice(0, 10)))].sort();
+  const ini = orden[0], fin = orden[orden.length - 1];
+  return useQuery({
+    queryKey: ['tipos-cambio', 'rango', ini, fin], enabled: !!ini, staleTime: 5 * 60_000,
+    queryFn: () => {
+      const d = new Date(`${ini}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - 5);
+      return q<DiaTC[]>(supabase.from('tipos_cambio').select('fecha, venta').gte('fecha', d.toISOString().slice(0, 10)).lte('fecha', fin).order('fecha'));
+    },
+  });
+}
 
 /** Tipo de cambio que se carga solo con el de la fecha (venta). Si la persona escribe otro, se respeta. */
 export function CampoTC({ fecha, valor, onChange, activo = true, usar = 'venta', className, disabled }: {

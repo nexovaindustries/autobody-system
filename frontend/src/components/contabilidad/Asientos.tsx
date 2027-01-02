@@ -8,7 +8,8 @@ import { rpc, q, fecha, hoyLima } from '@/lib/db';
 import { exportarExcel } from '@/lib/excel';
 import { useBorrador, AvisoBorrador } from '@/lib/borrador';
 import { Modal, Tabla, Badge, Field, Empty } from '@/components/ui/kit';
-import { CampoTC } from '@/components/ui/TipoCambio';
+import { CampoTC, useDiasTC } from '@/components/ui/TipoCambio';
+import { enDolares } from '@/lib/dolares';
 import { AsientoLineas, PanelCuentas, f2, lineaVacia, totales, type LineaAsiento } from '@/components/contabilidad/AsientoLineas';
 import { useAuthStore } from '@/stores/authStore';
 import { puede } from '@autobody/shared';
@@ -72,11 +73,13 @@ export function AsientosDiarios({ anio, mes }: { anio: number; mes: number }) {
   const [form, setForm] = useState<any | null | undefined>(undefined);
   const [todos, setTodos] = useState(false);
   const { data = [], isLoading, error } = useQuery({ queryKey: ['asientos-diarios', anio, mes],
-    queryFn: () => q<any[]>(supabase.from('journal').select('*, lineas:journal_lines(debe, haber)').eq('anio', anio).eq('mes', mes).eq('libro', 'DI').order('numero')) });
+    queryFn: () => q<any[]>(supabase.from('journal').select('*, lineas:journal_lines(debe, haber, debe_me, haber_me)').eq('anio', anio).eq('mes', mes).eq('libro', 'DI').order('numero')) });
   const anular = useMutation({
     mutationFn: (v: { id: number; m: string }) => rpc('anular_asiento', { p_id: v.id, p_motivo: v.m }),
     onSuccess: () => { toast.success('Asiento anulado con su reversión'); refrescarLibros(qc); }, onError: (e: any) => toast.error(e.message),
   });
+  const { data: dias = [] } = useDiasTC(data.map(a => a.fecha));
+  const us = (a: any, k: 'd' | 'h') => { const x = enDolares(a, dias); return <span className={`font-mono ${x.referencia ? 'text-slate-500 italic' : ''}`} title={x.referencia ? 'Asiento en soles: conversión de referencia' : undefined}>{x.tc ? f2(x[k]) : '—'}</span>; };
   const filas = data.filter(a => todos || (a.estado === 'REGISTRADO' && !a.revierte_a));
   return (
     <>
@@ -94,6 +97,8 @@ export function AsientosDiarios({ anio, mes }: { anio: number; mes: number }) {
             { titulo: 'Moneda', celda: (a: any) => <span className="text-xs">{a.moneda === 'USD' ? `US$ · TC ${Number(a.tipo_cambio).toFixed(3)}` : 'S/'}</span> },
             { titulo: 'Debe S/', celda: (a: any) => <span className="font-mono">{f2(a.lineas.reduce((x: number, l: any) => x + Number(l.debe), 0))}</span>, className: 'text-right' },
             { titulo: 'Haber S/', celda: (a: any) => <span className="font-mono">{f2(a.lineas.reduce((x: number, l: any) => x + Number(l.haber), 0))}</span>, className: 'text-right' },
+            { titulo: 'Debe US$', celda: (a: any) => us(a, 'd'), className: 'text-right' },
+            { titulo: 'Haber US$', celda: (a: any) => us(a, 'h'), className: 'text-right' },
             ...(edita ? [{ titulo: '', celda: (a: any) => a.estado === 'REGISTRADO' && !a.revierte_a && a.operacion === 'asiento_diario' ? <div className="flex gap-1 justify-end">
               <button className="btn-secondary px-2 min-h-[34px]" title="Editar" aria-label="Editar" onClick={() => setForm(a)}><Pencil size={15} /></button>
               <button className="btn-secondary px-2 min-h-[34px] text-red-600" title="Anular" aria-label="Anular" onClick={() => { const m = window.prompt('Motivo de la anulación'); if (m?.trim()) anular.mutate({ id: a.id, m }); }}><Ban size={15} /></button></div> : null }] : []),
