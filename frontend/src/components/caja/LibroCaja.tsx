@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando';
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
@@ -280,7 +281,7 @@ function Entregas({ edita }: { edita: boolean }) {
         {porPersona.map(([p, v]) => <Badge key={p} tono="ambar">{p}: {dinero(v)}</Badge>)}
         <label className="flex items-center gap-2 text-sm ml-auto min-h-[32px]"><input type="checkbox" className="w-4 h-4" checked={!solo} onChange={e => setSolo(!e.target.checked)} /> Ver las ya rendidas</label>
       </div>
-      {isLoading ? <p className="text-sm text-slate-500">Cargando…</p> : (
+      {isLoading ? <Cargando /> : (
         <Tabla filas={data} clave={(e: any) => String(e.id)} vacio="Nadie tiene dinero por rendir"
           columnas={[
             { titulo: 'Fecha', celda: (e: any) => fecha(e.fecha) },
@@ -340,7 +341,7 @@ export default function LibroCaja({ caja }: { caja: Caja }) {
         {[['Saldo inicial', ini], ['Ingresos', ing], ['Egresos', egr], ['Saldo', r2(ini + ing - egr)]].map(([k, v]) => <div key={k} className="card p-4"><p className="label">{k}</p><p className="text-xl font-bold font-mono">{dinero(v, mon)}</p></div>)}
       </div>
       {caja === 'CHICA' && <Entregas edita={edita} />}
-      {error ? <Empty>{(error as Error).message}</Empty> : isLoading ? <p className="text-sm text-slate-500">Cargando…</p> : (
+      {error ? <Empty>{(error as Error).message}</Empty> : isLoading ? <Cargando /> : (
         <div className="card overflow-x-auto">
           <table className="w-full text-sm min-w-[900px]">
             <thead><tr className="border-b border-surface-700 text-xs text-slate-500 uppercase">{cab.map((c, i) => <th key={c} className={`px-3 py-3 font-semibold ${i > 5 ? 'text-right' : 'text-left'}`}>{c}</th>)}<th /></tr></thead>

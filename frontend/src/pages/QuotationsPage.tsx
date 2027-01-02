@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando';
 import React, { useEffect, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus, Printer, CheckCircle, Clock, Search, History, CopyPlus, Pencil } from 'lucide-react';
@@ -35,7 +36,7 @@ export default function QuotationsPage() {
 
   const queryClient = useQueryClient();
 
-  const { data, refetch, isError } = useQuery({
+  const { data, refetch, isError, isLoading } = useQuery({
     queryKey: ['quotations', page, search],
     queryFn: () => api.get('/quotations', { params: { page, limit: 20, search: search || undefined } }).then(r => r.data),
     enabled: !showForm,
@@ -135,7 +136,7 @@ export default function QuotationsPage() {
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-slate-800">Proformas</h1>
-          <p className="text-slate-500 text-sm mt-1">{data?.data?.total ?? 0} proformas en total</p>
+          <p className="text-slate-500 text-sm mt-1">{isLoading ? 'Cargando…' : `${data?.data?.total ?? 0} proformas en total`}</p>
         </div>
         <div className="flex gap-2">
           <button onClick={() => setHistorial(true)} className="btn-secondary gap-2" title="Proformas del sistema anterior">
@@ -180,7 +181,7 @@ export default function QuotationsPage() {
 
       {/* Tarjetas (celular / tablet vertical) */}
       <div className="lg:hidden flex flex-col gap-3 mb-4">
-        {quotations.length === 0 && (
+        {isLoading ? <Cargando /> : quotations.length === 0 && (
           <div className="card p-8 text-center text-slate-500">
             {isError ? 'No se pudo cargar la lista. Se mostrará al volver internet.' : <>No se encontraron proformas. <button onClick={() => setShowForm(true)} className="text-brand-600 underline">Crear la primera</button></>}
           </div>
@@ -190,9 +191,9 @@ export default function QuotationsPage() {
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="font-mono text-brand-600 font-semibold">{q.numero_ot ? `N° ${String(q.numero_ot).padStart(6, '0')}` : q.numero}<span className="text-slate-400 text-xs ml-1">{q.numero_ot ? q.numero : ''}</span></p>
-                <p className="text-slate-800 font-medium truncate">{q.cliente.nombre}</p>
+                <p className="text-slate-800 font-medium truncate">{q.cliente?.nombre}</p>
                 <p className="text-xs text-slate-500">
-                  <span className="font-mono text-slate-700">{q.vehiculo.placa}</span> · {q.vehiculo.marca} {q.vehiculo.modelo}
+                  <span className="font-mono text-slate-700">{q.vehiculo?.placa}</span> · {q.vehiculo?.marca} {q.vehiculo?.modelo}
                 </p>
               </div>
               <div className="text-right shrink-0">
@@ -258,7 +259,7 @@ export default function QuotationsPage() {
               </tr>
             </thead>
             <tbody>
-              {quotations.length === 0 && (
+              {isLoading ? <tr><td colSpan={8} className="p-4"><Cargando filas={0} /></td></tr> : quotations.length === 0 && (
                 <tr>
                   <td colSpan={8} className="text-center py-12 text-slate-500">
                     {isError ? 'No se pudo cargar la lista. Se mostrará al volver internet.' : <>No se encontraron proformas. <button onClick={() => setShowForm(true)} className="text-brand-600 hover:underline">Crear la primera</button></>}
@@ -268,16 +269,16 @@ export default function QuotationsPage() {
               {quotations.map((q: {
                 id: string; numero: string; aprobada: boolean;
                 total: number; moneda?: string; aseguradora: string; createdAt: string;
-                cliente: { nombre: string }; vehiculo: { placa: string; marca: string; modelo: string };
+                cliente: { nombre: string } | null; vehiculo: { placa: string; marca: string; modelo: string } | null;
               }) => (
                 <tr key={q.id} className="table-row">
                   <td className="px-4 py-3">
                     <span className="font-mono text-brand-600 font-semibold">{(q as any).numero_ot ? `N° ${String((q as any).numero_ot).padStart(6, '0')}` : q.numero}</span>{(q as any).numero_ot && <span className="block text-[11px] text-slate-400 font-mono">{q.numero}</span>}
                   </td>
-                  <td className="px-4 py-3 text-slate-700">{q.cliente.nombre}</td>
+                  <td className="px-4 py-3 text-slate-700">{q.cliente?.nombre}</td>
                   <td className="px-4 py-3">
-                    <span className="font-mono">{q.vehiculo.placa}</span>
-                    <span className="text-slate-500 text-xs ml-2">{q.vehiculo.marca} {q.vehiculo.modelo}</span>
+                    <span className="font-mono">{q.vehiculo?.placa}</span>
+                    <span className="text-slate-500 text-xs ml-2">{q.vehiculo?.marca} {q.vehiculo?.modelo}</span>
                   </td>
                   <td className="px-4 py-3 text-slate-500 text-xs">{q.aseguradora}{(q as any).tipo_servicio === 'MANTENIMIENTO' && <span className="block text-brand-700 font-semibold">Mantenimiento</span>}</td>
                   <td className="px-4 py-3 text-right font-mono font-semibold text-slate-800">

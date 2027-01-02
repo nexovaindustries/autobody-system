@@ -105,7 +105,7 @@ function CartaConformidad({ e, onListo }: { e: any; onListo: () => void }) {
 export default function PostventaPage() {
   const [nuevo, setNuevo] = useState(false);
   const [carta, setCarta] = useState<any>(null);
-  const { data: filas = [] } = useQuery({
+  const { data: filas = [], isLoading } = useQuery({
     queryKey: ['encuestas'],
     queryFn: async () => (await supabase.from('surveys').select('*, orden:orders(numero_ot, cliente:customers(nombre), vehiculo:vehicles(placa, marca, modelo))').order('fecha', { ascending: false }).limit(200)).data ?? [],
   });
@@ -115,7 +115,7 @@ export default function PostventaPage() {
       <PageHeader title="Post-venta" subtitle={`Encuestas de satisfacción · promedio ${prom.toFixed(1)} / 10`}>
         <button className="btn-primary gap-2" onClick={() => setNuevo(true)}><Plus size={16} /> Nueva encuesta</button>
       </PageHeader>
-      <Tabla filas={filas as any[]} clave={(f: any) => f.id} vacio="Sin encuestas registradas"
+      <Tabla cargando={isLoading} filas={filas as any[]} clave={(f: any) => f.id} vacio="Sin encuestas registradas"
         columnas={[
           { titulo: 'Fecha', celda: (f: any) => fecha(f.fecha) },
           { titulo: 'O.T.', celda: (f: any) => <span className="font-mono">{f.orden?.numero_ot ?? '—'}</span> },

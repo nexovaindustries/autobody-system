@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
@@ -111,7 +112,7 @@ function DetalleProveedor({ prov, puedeEditar, onEditar, onClose }: { prov: Prov
         </div>
       )}
       <p className="label">Compras (registro de compras del sistema anterior y compras nuevas)</p>
-      {error ? <p className="text-sm text-red-600">{(error as Error).message}</p> : isLoading ? <p className="text-sm text-slate-500">Cargando…</p> : (
+      {error ? <p className="text-sm text-red-600">{(error as Error).message}</p> : isLoading ? <Cargando /> : (
         <Tabla filas={hist} clave={(h: any) => `${h.origen}-${h.fecha}-${h.documento}-${h.total}`} vacio="Sin compras registradas a este proveedor"
           columnas={[
             { titulo: 'Fecha', celda: (h: any) => fecha(h.fecha) },
@@ -167,7 +168,7 @@ export default function ProveedoresPage() {
           <option value="activos">Activos</option><option value="todos">Todos</option><option value="inactivos">Inactivos</option>
         </select>
       </div>
-      {isLoading ? <p className="text-sm text-slate-500">Cargando…</p> : (
+      {isLoading ? <Cargando /> : (
         <>
           <Tabla filas={filas} clave={p => p.id} onFila={p => setDetalle(p)} vacio="Ningún proveedor coincide"
             columnas={[

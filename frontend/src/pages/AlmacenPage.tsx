@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando';
 import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
@@ -198,7 +199,7 @@ function KardexModal({ producto, onClose, onMover }: { producto: Producto; onClo
           </div>
         )}
       </div>
-      {isLoading ? <p className="text-sm text-slate-500">Cargando…</p> : (
+      {isLoading ? <Cargando /> : (
         <Tabla filas={filas} clave={(m: any) => m.id} vacio="Sin movimientos"
           columnas={[
             { titulo: 'Fecha', celda: (m: any) => fecha(m.fecha) },
@@ -310,7 +311,7 @@ function AlmacenGeneral({ puedeMover, puedeCatalogo }: { puedeMover: boolean; pu
         </>}
         {puedeCatalogo && <button className="btn-secondary gap-1" onClick={() => setNuevo(true)}><Plus size={16} /> Producto</button>}
       </div>
-      {isLoading ? <p className="text-sm text-slate-500">Cargando…</p> : (
+      {isLoading ? <Cargando /> : (
         <Tabla filas={filas} clave={p => p.id} onFila={p => setKardex(p)} vacio="Ningún producto coincide"
           columnas={[
             { titulo: 'Código', celda: p => <span className="font-mono text-xs">{p.codigo ?? '—'}</span> },
@@ -358,7 +359,7 @@ function UnidadModal({ placa, puedeMover, onClose }: { placa: string; puedeMover
         <div className="card p-3"><p className="text-xs text-slate-500">Facturado (con IGV)</p><p className="font-bold font-mono">{dinero(total('FACTURA'))}</p></div>
       </div>
       {puedeMover && <div className="flex justify-end mb-3"><button className="btn-primary gap-1 text-sm" onClick={() => setSalida(true)}><ArrowUpFromLine size={15} /> Sacar material para {placa}</button></div>}
-      {isLoading ? <p className="text-sm text-slate-500">Cargando…</p> : !filas.length ? <Empty>Sin movimientos para esta placa</Empty> : grupos.filter(g => g.filas.length).map(g => (
+      {isLoading ? <Cargando /> : !filas.length ? <Empty>Sin movimientos para esta placa</Empty> : grupos.filter(g => g.filas.length).map(g => (
         <div key={g.o} className="mb-5">
           <div className="flex items-center justify-between mb-2">
             <p className="font-semibold text-slate-700 flex items-center gap-2"><Badge tono={ORIGEN[g.o].tono}>{g.filas.length}</Badge>{ORIGEN[g.o].titulo}</p>
@@ -410,7 +411,7 @@ function PorUnidad({ puedeMover }: { puedeMover: boolean }) {
         Cada placa junta los materiales sacados del almacén, las compras cargadas a esa unidad (repuestos, matizados, servicios de terceros)
         y lo facturado, del sistema anterior y del nuevo. Se muestran las 300 placas con movimiento más reciente.
       </p>
-      {isLoading || isFetching ? <p className="text-sm text-slate-500">Cargando…</p> : (
+      {isLoading || isFetching ? <Cargando /> : (
         <Tabla filas={filas} clave={(f: any) => f.placa} onFila={(f: any) => setAbierta(f.placa)} vacio="Ninguna placa con movimientos"
           columnas={[
             { titulo: 'Placa', celda: (f: any) => <span className="font-mono font-semibold">{f.placa}</span> },
@@ -449,7 +450,7 @@ function PorPano() {
         {excedidas > 0 && <p className="text-sm font-semibold text-red-600 flex items-center gap-1 min-h-[44px]"><AlertTriangle size={16} /> {excedidas} unidad(es) superan la lija permitida</p>}
       </div>
       <p className="text-xs text-slate-500 mb-3">1 paño = {num(cfg?.lija_por_pano ?? 0.25)} de lija. Barniz: {cfg?.barniz_min_g ?? 80} a {cfg?.barniz_max_g ?? 100} g por paño (referencial). El consumo sale de las salidas de almacén hechas a la placa.</p>
-      {error ? <Empty>{(error as Error).message}</Empty> : isLoading ? <p className="text-sm text-slate-500">Cargando…</p> : (
+      {error ? <Empty>{(error as Error).message}</Empty> : isLoading ? <Cargando /> : (
         <Tabla filas={filas} clave={c => c.orden_id} vacio="Ninguna orden con paños en el rango"
           columnas={[
             { titulo: 'Placa', celda: c => <span className="font-mono font-semibold">{c.placa}</span> },

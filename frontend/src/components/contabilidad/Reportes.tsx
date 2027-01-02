@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando';
 import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
@@ -159,7 +160,7 @@ function MovimientoAnual({ anio }: { anio: number }) {
         <button className="btn-secondary gap-1" disabled={!filas.length} onClick={exportar}><Download size={15} /> Exportar a Excel</button>
         <p className="text-xs text-slate-500 pb-2">Movimiento del mes (debe − haber) y acumulado desde el saldo inicial. {anio}.</p>
       </div>
-      {error ? <Empty>{(error as Error).message}</Empty> : isLoading ? <p className="text-sm text-slate-500">Cargando…</p> : (
+      {error ? <Empty>{(error as Error).message}</Empty> : isLoading ? <Cargando /> : (
         <div className="card overflow-x-auto">
           <table className="text-xs whitespace-nowrap">
             <thead><tr className="border-b border-surface-700 text-[10px] uppercase text-slate-500">
@@ -207,7 +208,7 @@ function MovimientoMensual({ anio, mes }: { anio: number; mes: number }) {
         <button className="btn-secondary gap-1" disabled={!filas.length} onClick={exportar}><Download size={15} /> Exportar a Excel</button>
         <p className="text-xs text-slate-500 pb-2">{MESES[mes - 1]} {anio}: saldo hasta el mes anterior, movimiento del mes y saldo final (el mes se cambia arriba).</p>
       </div>
-      {error ? <Empty>{(error as Error).message}</Empty> : isLoading ? <p className="text-sm text-slate-500">Cargando…</p> : (
+      {error ? <Empty>{(error as Error).message}</Empty> : isLoading ? <Cargando /> : (
         <div className="card overflow-x-auto">
           <table className="w-full text-xs">
             <thead><tr className="border-b border-surface-700 text-[10px] uppercase text-slate-500">

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { enLinea } from '@/lib/offline/red';
 import { queryClient } from '@/lib/queryClient';
+import { preparandoPantallas } from '@/lib/pantallas';
 
 /** La versión nueva se descarga sola (service worker), pero la página abierta sigue siendo la anterior hasta recargar. */
 export const useVersion = create<{ nueva: boolean }>(() => ({ nueva: false }));
@@ -35,6 +36,7 @@ export function iniciarVersion() {
   window.addEventListener('hashchange', () => { escrito = false; });
   // Una pantalla que aún no se había abierto puede ya no existir en la versión anterior: se recarga una vez
   window.addEventListener('vite:preloadError', e => {
+    if (preparandoPantallas()) return;
     const antes = Number(sessionStorage.getItem('recarga-version') ?? 0);
     if (!enLinea() || Date.now() - antes < 30_000) return;
     e.preventDefault();

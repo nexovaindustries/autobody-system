@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando';
 import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
@@ -228,7 +229,7 @@ function Movimientos({ tipo, anio, mes }: { tipo: Tipo; anio: number; mes: numbe
             <li key={x.doc} className="flex flex-wrap items-center gap-3 py-2 text-sm"><span className="flex-1 min-w-[200px]">{x.nombre}<span className="block text-xs text-slate-500 font-mono">{x.docs.join(', ')}</span></span><b className="font-mono">{dinero(x.monto)}</b>
               {edita && <button className="btn-secondary text-xs min-h-[34px]" onClick={() => setForm({ tercero: { doc: x.doc, nombre: x.nombre } })}>Pagar</button>}</li>))}</ul></div>
       )}
-      {error ? <Empty>{(error as Error).message}</Empty> : isLoading ? <p className="text-sm text-slate-500">Cargando…</p> : (
+      {error ? <Empty>{(error as Error).message}</Empty> : isLoading ? <Cargando /> : (
         <Tabla filas={filas} clave={(x: any) => x.id} vacio="Sin movimientos en el período"
           columnas={[
             { titulo: 'Voucher', celda: (x: any) => <span className="font-mono text-xs font-semibold">CB-{String(x.asiento?.numero ?? '').padStart(4, '0')}</span> },

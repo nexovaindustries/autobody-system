@@ -260,7 +260,7 @@ export default function ComprobantesPage() {
   const rol = useAuthStore(s => s.user?.role);
   const puedeEnviar = puede(rol, ['CONTABILIDAD', 'VENTAS', 'GERENCIA']);
 
-  const { data: filas = [] } = useQuery({
+  const { data: filas = [], isLoading } = useQuery({
     queryKey: ['cpe', anio, mes],
     queryFn: async () => {
       const ini = `${anio}-${String(mes).padStart(2, '0')}-01`;
@@ -345,7 +345,7 @@ export default function ComprobantesPage() {
       {puedeEnviar && <Tabs value={vista} onChange={setVista} opciones={[{ id: 'mes', label: 'Comprobantes del mes' }, { id: 'buscar', label: 'Buscar por RUC o razón social' }]} />}
       {vista === 'buscar' && <Registro key={`${anio}-${mes}`} lado="VENTA" anio={anio} mes={mes} />}
       {vista === 'mes' && <Tabla
-        filas={filas as any[]} clave={(f: any) => f.id} vacio="Sin comprobantes en el mes"
+        cargando={isLoading} filas={filas as any[]} clave={(f: any) => f.id} vacio="Sin comprobantes en el mes"
         columnas={[
           { titulo: 'Comprobante', celda: (f: any) => <span className="font-mono font-semibold">{f.serie}-{String(f.numero).padStart(6, '0')}</span> },
           { titulo: 'Tipo', celda: (f: any) => <span className="text-xs">{TIPO[f.tipo] ?? f.tipo}{f.detraccion_monto > 0 && <><br /><span className="text-slate-500">Detracción S/ {Number(f.detraccion_monto)}</span></>}</span> },

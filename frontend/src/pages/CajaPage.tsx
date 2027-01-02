@@ -72,7 +72,7 @@ function Cobranzas() {
   const qc = useQueryClient();
   const rol = useAuthStore(s => s.user?.role);
 
-  const { data: cobros = [] } = useQuery({
+  const { data: cobros = [], isLoading } = useQuery({
     queryKey: ['cobros', desde, hasta],
     queryFn: async () => (await supabase.from('payments')
       .select('*, orden:orders(numero_ot, vehiculo:vehicles(placa))')
@@ -107,7 +107,7 @@ function Cobranzas() {
         ))}
       </div>
       <Tabla
-        filas={cobros as any[]} clave={(c: any) => c.id} vacio="Sin cobros en el rango"
+        cargando={isLoading} filas={cobros as any[]} clave={(c: any) => c.id} vacio="Sin cobros en el rango"
         columnas={[
           { titulo: 'Fecha', celda: (c: any) => <span className="text-xs">{fechaHora(c.fecha)}</span> },
           { titulo: 'O.T.', celda: (c: any) => <span className="font-mono">{c.orden?.numero_ot ?? '—'}</span> },

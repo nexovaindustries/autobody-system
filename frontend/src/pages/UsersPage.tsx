@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando';
 import React, { useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
@@ -108,7 +109,7 @@ export default function UsersPage() {
         <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
         <input className="input pl-9" value={buscar} onChange={e => setBuscar(e.target.value)} placeholder="Buscar por nombre o DNI" />
       </div>
-      {isLoading ? <p className="text-sm text-slate-500">Cargando…</p> : (
+      {isLoading ? <Cargando /> : (
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
           {filas.map((u, i) => {
             const Icon = ROLE_ICONS[u.role] ?? Shield;

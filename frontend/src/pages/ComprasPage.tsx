@@ -297,7 +297,7 @@ export default function ComprasPage() {
   const [sire, setSire] = useState(false);
   const rol = useAuthStore(s => s.user?.role);
   const edita = puede(rol, ['CONTABILIDAD']);
-  const { data: filas = [], error } = useQuery({
+  const { data: filas = [], error, isLoading } = useQuery({
     queryKey: ['compras', anio, mes],
     queryFn: () => q<any[]>(supabase.from('purchases')
       .select('*, proveedor:suppliers(ruc, razon_social, tipo_doc, cuenta_contable), items:purchase_items(*), asiento:journal(numero, entrada)')
@@ -317,7 +317,7 @@ export default function ComprasPage() {
         {edita && <button className="btn-primary gap-2" onClick={() => setVentana(null)}><Plus size={16} /> Registrar compra</button>}
       </PageHeader>
       <label className="flex items-center gap-2 text-sm text-slate-600 mb-3 w-fit min-h-[32px]"><input type="checkbox" className="w-4 h-4" checked={anuladas} onChange={e => setAnuladas(e.target.checked)} /> Ver también las anuladas</label>
-      <Tabla filas={visibles} clave={(c: any) => c.id} vacio="Sin compras en el período" onFila={edita ? (c: any) => c.estado !== 'ANULADA' && setVentana(c) : undefined}
+      <Tabla cargando={isLoading} filas={visibles} clave={(c: any) => c.id} vacio="Sin compras en el período" onFila={edita ? (c: any) => c.estado !== 'ANULADA' && setVentana(c) : undefined}
         columnas={[
           { titulo: 'Voucher', celda: (c: any) => <span className="font-mono text-xs">{c.asiento ? `RC-${String(c.asiento.numero).padStart(4, '0')}` : '—'}</span> },
           { titulo: 'Fecha', celda: (c: any) => fecha(c.fecha_emision) },

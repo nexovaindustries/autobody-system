@@ -62,7 +62,7 @@ export default function PersonalPage() {
   const [editar, setEditar] = useState<any | undefined>(undefined);
   const rol = useAuthStore(s => s.user?.role);
   const gerencia = puede(rol, ['GERENCIA']);
-  const { data: filas = [] } = useQuery({ queryKey: ['personal'], queryFn: async () => (await supabase.from('employees').select('*').order('nombres')).data ?? [] });
+  const { data: filas = [], isLoading } = useQuery({ queryKey: ['personal'], queryFn: async () => (await supabase.from('employees').select('*').order('nombres')).data ?? [] });
   const lista = (filas as any[]).filter(f => f.area === area);
   const planilla = lista.filter(f => f.activo).reduce((a, f) => a + Number(f.sueldo || 0), 0);
   return (
@@ -71,7 +71,7 @@ export default function PersonalPage() {
         {puede(rol, ['GERENCIA', 'CONTABILIDAD']) && <button className="btn-primary gap-2" onClick={() => setEditar(null)}><Plus size={16} /> Nuevo</button>}
       </PageHeader>
       <Tabs value={area} onChange={setArea} opciones={AREAS.map(([id, label]) => ({ id, label }))} />
-      <Tabla filas={lista} clave={(f: any) => f.id} vacio="Sin personal en esta área" onFila={puede(rol, ['GERENCIA', 'CONTABILIDAD']) ? (f: any) => setEditar(f) : undefined}
+      <Tabla cargando={isLoading} filas={lista} clave={(f: any) => f.id} vacio="Sin personal en esta área" onFila={puede(rol, ['GERENCIA', 'CONTABILIDAD']) ? (f: any) => setEditar(f) : undefined}
         columnas={[
           { titulo: 'Trabajador', celda: (f: any) => <span className="font-semibold text-sm">{f.nombres}</span> },
           { titulo: 'Cargo', celda: (f: any) => <span className="text-xs">{f.cargo}</span> },

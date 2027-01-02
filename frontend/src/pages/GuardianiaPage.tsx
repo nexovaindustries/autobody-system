@@ -67,7 +67,7 @@ export default function GuardianiaPage() {
   const qc = useQueryClient();
   const rol = useAuthStore(s => s.user?.role);
   const permitido = puede(rol, ['RECEPCIONISTA', 'VENTAS', 'CONTABILIDAD']);
-  const { data: filas = [] } = useQuery({
+  const { data: filas = [], isLoading } = useQuery({
     queryKey: ['guardiania'],
     queryFn: async () => (await supabase.from('storage_charges').select('*, vehiculo:vehicles(placa, marca, modelo, color, anio)').neq('estado', 'ANULADO').order('fecha_inicio')).data ?? [],
   });
@@ -82,7 +82,7 @@ export default function GuardianiaPage() {
       <PageHeader title="Guardianía y pérdida total" subtitle={`Deuda abierta en dólares: US$ ${deuda.toLocaleString('es-PE', { minimumFractionDigits: 2 })}`}>
         {permitido && <button className="btn-primary gap-2" onClick={() => setNuevo(true)}><Plus size={16} /> Nueva</button>}
       </PageHeader>
-      <Tabla filas={filas as any[]} clave={(g: any) => g.id} vacio="Sin vehículos en guardianía"
+      <Tabla cargando={isLoading} filas={filas as any[]} clave={(g: any) => g.id} vacio="Sin vehículos en guardianía"
         columnas={[
           { titulo: 'Placa', celda: (g: any) => <span className="font-mono">{g.vehiculo?.placa}</span> },
           { titulo: 'Vehículo', celda: (g: any) => <span className="text-xs">{g.vehiculo?.marca} {g.vehiculo?.modelo}</span> },

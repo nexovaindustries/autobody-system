@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando';
 import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
@@ -84,7 +85,7 @@ export function AsientosDiarios({ anio, mes }: { anio: number; mes: number }) {
         <label className="flex items-center gap-2 text-sm min-h-[32px]"><input type="checkbox" className="w-4 h-4" checked={todos} onChange={e => setTodos(e.target.checked)} /> Ver anulados y reversiones</label>
         {edita && <button className="btn-primary gap-2 ml-auto" onClick={() => setForm(null)}><Plus size={16} /> Nuevo asiento</button>}
       </div>
-      {error ? <Empty>{(error as Error).message}</Empty> : isLoading ? <p className="text-sm text-slate-500">Cargando…</p> : (
+      {error ? <Empty>{(error as Error).message}</Empty> : isLoading ? <Cargando /> : (
         <Tabla filas={filas} clave={(a: any) => String(a.id)} vacio="Sin asientos diarios en el período"
           columnas={[
             { titulo: 'Voucher', celda: (a: any) => <span className="font-mono text-xs font-semibold">DI-{String(a.numero).padStart(4, '0')}</span> },
@@ -131,7 +132,7 @@ export function DiarioSimplificado({ anio, mes, irA }: { anio: number; mes: numb
           {edita && <button className="btn-primary gap-2" onClick={() => setForm(null)}><Plus size={16} /> Nuevo asiento</button>}
         </div>
       </div>
-      {error ? <Empty>{(error as Error).message}</Empty> : isLoading ? <p className="text-sm text-slate-500">Cargando…</p> : !data.length ? <Empty>Sin asientos en el período</Empty> : (
+      {error ? <Empty>{(error as Error).message}</Empty> : isLoading ? <Cargando /> : !data.length ? <Empty>Sin asientos en el período</Empty> : (
         <div className="card overflow-auto max-h-[70vh]">
           <table className="text-xs w-full">
             <thead className="sticky top-0 bg-white z-10"><tr className="border-b border-surface-700 text-slate-500 uppercase">

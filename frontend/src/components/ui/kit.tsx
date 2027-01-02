@@ -1,6 +1,7 @@
 import React, { useId } from 'react';
 import { X } from 'lucide-react';
 import clsx from 'clsx';
+import { Cargando } from './Cargando';
 import { motion } from 'motion/react';
 
 // Curva suave estilo iOS para entradas
@@ -20,9 +21,7 @@ export function PageHeader({ title, subtitle, children }: { title: string; subti
 
 export function Page({ children }: { children: React.ReactNode }) {
   return (
-    <motion.div className="p-4 md:p-6 max-w-7xl mx-auto" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45, ease: SUAVE }}>
-      {children}
-    </motion.div>
+    <div className="p-4 md:p-6 max-w-7xl mx-auto">{children}</div>
   );
 }
 
@@ -75,20 +74,22 @@ export function Badge({ children, tono = 'gris' }: { children: React.ReactNode; 
 }
 
 /** Tabla responsive: en celular se ve como tarjetas (cada fila apila sus celdas con su título). */
-export function Tabla<T>({ filas, columnas, vacio = 'Sin registros', clave, onFila }: {
+export function Tabla<T>({ filas, columnas, vacio = 'Sin registros', clave, onFila, cargando }: {
   filas: T[];
   columnas: { titulo: string; celda: (f: T) => React.ReactNode; className?: string }[];
   vacio?: string;
   clave: (f: T) => string;
   onFila?: (f: T) => void;
+  /** Todavía no llegan los datos: se avisa en vez de decir que no hay nada. */
+  cargando?: boolean;
 }) {
+  if (cargando) return <Cargando />;
   if (!filas.length) return <Empty>{vacio}</Empty>;
   return (
     <>
       <div className="lg:hidden flex flex-col gap-3">
-        {filas.map((f, i) => (
-          <motion.div key={clave(f)} className={clsx('card p-4', onFila && 'cursor-pointer active:bg-surface-800')} onClick={() => onFila?.(f)}
-            initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease: SUAVE, delay: Math.min(i, 12) * 0.03 }}>
+        {filas.map(f => (
+          <div key={clave(f)} className={clsx('card p-4 entra', onFila && 'cursor-pointer active:bg-surface-800')} onClick={() => onFila?.(f)}>
             <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-sm">
               {columnas.map(c => (
                 <React.Fragment key={c.titulo}>
@@ -97,7 +98,7 @@ export function Tabla<T>({ filas, columnas, vacio = 'Sin registros', clave, onFi
                 </React.Fragment>
               ))}
             </dl>
-          </motion.div>
+          </div>
         ))}
       </div>
       <div className="card overflow-hidden hidden lg:block">
@@ -111,11 +112,10 @@ export function Tabla<T>({ filas, columnas, vacio = 'Sin registros', clave, onFi
               </tr>
             </thead>
             <tbody>
-              {filas.map((f, i) => (
-                <motion.tr key={clave(f)} className={clsx('table-row', onFila && 'cursor-pointer')} onClick={() => onFila?.(f)}
-                  initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: SUAVE, delay: Math.min(i, 15) * 0.022 }}>
+              {filas.map(f => (
+                <tr key={clave(f)} className={clsx('table-row', onFila && 'cursor-pointer')} onClick={() => onFila?.(f)}>
                   {columnas.map(c => <td key={c.titulo} className={clsx('px-4 py-3', c.className)}>{c.celda(f)}</td>)}
-                </motion.tr>
+                </tr>
               ))}
             </tbody>
           </table>

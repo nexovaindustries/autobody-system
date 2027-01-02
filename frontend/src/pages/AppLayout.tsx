@@ -8,6 +8,7 @@ import { supabase } from '@/lib/supabase';
 import Sidebar, { MobileHeader, BottomNav } from '@/components/ui/Sidebar';
 import { BannerConexion, useVigilante } from '@/components/ui/SinInternet';
 import { BannerVersion, ZonaActualizable } from '@/components/ui/Actualizar';
+import { prepararPantallas } from '@/lib/pantallas';
 import { fijarUsuario, enLinea } from '@/lib/offline/red';
 
 export default function AppLayout() {
@@ -53,6 +54,9 @@ export default function AppLayout() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Con la sesión lista, las demás pantallas se preparan para abrir al instante
+  useEffect(() => (isAuthenticated && !verificando ? prepararPantallas() : undefined), [isAuthenticated, verificando]);
+
   if (!isAuthenticated) return <Navigate to="/login" replace />;
   if (verificando) {
     return <div className="h-[100dvh] flex items-center justify-center text-slate-500 text-sm">Cargando…</div>;
@@ -90,10 +94,10 @@ export default function AppLayout() {
               <MiCuenta />
             </motion.div>
           ) : (
-            /* Cada pantalla entra con un fundido suave */
-            <motion.div key={location.pathname} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.25 }}>
+            /* Cada pantalla entra con un desplazamiento suave y siempre visible */
+            <div key={location.pathname} className="entra">
               <Outlet />
-            </motion.div>
+            </div>
           )}
         </ZonaActualizable>
       </div>

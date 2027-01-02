@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando';
 import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { rpc } from '@/lib/db';
@@ -88,7 +89,7 @@ export default function Balance({ anio, mes }: { anio: number; mes: number }) {
         {!isLoading && data.length > 0 && <span className="pb-2.5 flex flex-wrap gap-2"><Badge tono={cuadra ? 'verde' : 'rojo'}>{cuadra ? 'Cuadrado' : `No cuadra por ${f2(Math.abs(t.debe - t.haber) || Math.abs(t.final))}`}</Badge>
           <Badge tono={t.nat >= 0 ? 'azul' : 'ambar'}>{t.nat >= 0 ? 'Utilidad' : 'Pérdida'} {f2(Math.abs(t.nat))}</Badge></span>}
       </div>
-      {hasta < desde ? <Empty>El mes final es anterior al inicial</Empty> : error ? <Empty>{(error as Error).message}</Empty> : isLoading ? <p className="text-sm text-slate-500">Cargando…</p> : !data.length ? <Empty>Sin asientos en el período</Empty> : (
+      {hasta < desde ? <Empty>El mes final es anterior al inicial</Empty> : error ? <Empty>{(error as Error).message}</Empty> : isLoading ? <Cargando /> : !data.length ? <Empty>Sin asientos en el período</Empty> : (
         <>
           {Math.abs(t.destinos - t.abonos) > 0.01 && <p className="rounded-lg border border-amber-300 bg-amber-50 text-amber-800 p-3 text-sm mb-3">La clase 9 suma {f2(t.destinos)} y la cuenta 79 suma {f2(t.abonos)}: hay {f2(Math.abs(t.destinos - t.abonos))} sin su destino. Por eso el resultado por función y por naturaleza no coinciden.</p>}
           {vista === 'comprobacion' && <TablaReporte titulo={`Balance de comprobación · ${periodo}`} archivo={`Balance de comprobacion ${anio} ${desde}-${hasta}`} filas={data} clave={f => f.cuenta} cols={base} />}

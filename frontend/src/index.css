@@ -84,6 +84,9 @@
 }
 
 /* ───── Animaciones ───── */
+/* Entrada de pantallas y tarjetas: se mueve, pero nunca parte de invisible (en un equipo lento se vería en blanco) */
+@keyframes entra { from { transform: translateY(8px); } }
+.entra { animation: entra 0.28s cubic-bezier(0.22, 1, 0.36, 1); }
 @keyframes brillo { from { left: -50%; opacity: 0; } 30% { opacity: 1; } to { left: 130%; opacity: 0; } }
 @keyframes aurora {
   0%   { transform: translate(0, 0) scale(1) rotate(0deg); }

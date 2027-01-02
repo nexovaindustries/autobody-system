@@ -95,7 +95,7 @@ function Tarifas({ editable }: { editable: boolean }) {
 
 function Correlativos({ editable }: { editable: boolean }) {
   const qc = useQueryClient();
-  const { data: filas = [] } = useQuery({ queryKey: ['correlativos'], queryFn: () => rpc<any[]>('ver_correlativos') });
+  const { data: filas = [], isLoading } = useQuery({ queryKey: ['correlativos'], queryFn: () => rpc<any[]>('ver_correlativos') });
   const ajustar = useMutation({
     mutationFn: ({ clave, actual }: { clave: string; actual: number }) => {
       const v = window.prompt(`Último número usado en ${clave} (solo puede avanzar; hoy va en ${actual})`, String(actual));
@@ -108,7 +108,7 @@ function Correlativos({ editable }: { editable: boolean }) {
   return (
     <>
       <p className="text-sm text-slate-600 mb-3">El día de arranque, iguala aquí los números con los últimos usados en el Excel / sistema anterior. Solo pueden avanzar, para nunca duplicar.</p>
-      <Tabla filas={(filas as any[]).filter(f => !f.clave.startsWith('ASI-'))} clave={(f: any) => f.clave}
+      <Tabla cargando={isLoading} filas={(filas as any[]).filter(f => !f.clave.startsWith('ASI-'))} clave={(f: any) => f.clave}
         columnas={[
           { titulo: 'Correlativo', celda: (f: any) => NOMBRE_CORRELATIVO[f.clave] ?? f.clave },
           { titulo: 'Último usado', celda: (f: any) => <span className="font-mono font-bold">{f.ultimo}</span> },

@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando';
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
@@ -64,7 +65,7 @@ export default function Anticipos({ anio, mes }: { anio: number; mes: number }) 
         <select className="select w-auto" value={lado} aria-label="Anticipos de" onChange={e => setLado(e.target.value as Lado)}><option value="COMPRA">Anticipos a proveedores (42.2)</option><option value="VENTA">Anticipos de clientes (12.2)</option></select>
         <p className="text-sm text-slate-600">Por aplicar <b className="font-mono">{dinero(suma('PEN'))}</b>{suma('USD') ? <> · <b className="font-mono">{dinero(suma('USD'), 'USD')}</b></> : null}</p>
       </div>
-      {error ? <Empty>{(error as Error).message}</Empty> : isLoading ? <p className="text-sm text-slate-500">Cargando…</p> : (
+      {error ? <Empty>{(error as Error).message}</Empty> : isLoading ? <Cargando /> : (
         <Tabla filas={data} clave={(a: any) => String(a.id)} vacio="No hay anticipos por aplicar"
           columnas={[{ titulo: 'Voucher', celda: (a: any) => <span className="font-mono text-xs font-semibold">{a.voucher}</span> }, { titulo: 'Fecha', celda: (a: any) => fecha(a.fecha) },
             { titulo: lado === 'COMPRA' ? 'Proveedor' : 'Cliente', celda: (a: any) => a.tercero_doc ? <span className="text-xs">{a.tercero_nombre}<span className="block text-slate-500 font-mono">{a.tercero_doc}</span></span> : <span className="text-xs text-amber-700">Falta indicar de quién es</span> },

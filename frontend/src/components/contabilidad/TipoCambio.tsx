@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando';
 import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
@@ -94,7 +95,7 @@ export default function TipoCambio({ anio, mes }: { anio: number; mes: number })
         </div>
       </div>
       {faltan > 0 && !isLoading && <p className="rounded-lg border border-amber-300 bg-amber-50 text-amber-800 p-3 text-sm mb-3">Falta{faltan > 1 ? 'n' : ''} {faltan} día{faltan > 1 ? 's' : ''} de {MESES[mes - 1].toLowerCase()}. Mientras falte{faltan > 1 ? 'n' : ''}, se usa el último anterior y el sistema lo avisa.</p>}
-      {error ? <Empty>{(error as Error).message}</Empty> : isLoading ? <p className="text-sm text-slate-500">Cargando…</p> : !filas.length ? <Empty>Ese mes todavía no empieza</Empty> : (
+      {error ? <Empty>{(error as Error).message}</Empty> : isLoading ? <Cargando /> : !filas.length ? <Empty>Ese mes todavía no empieza</Empty> : (
         <div className="card overflow-x-auto max-w-3xl"><table className="w-full text-sm">
           <thead><tr className="border-b border-surface-700 text-xs text-slate-500 uppercase"><th className="text-left px-4 py-2">Fecha</th><th className="text-right px-3">Compra</th><th className="text-right px-3">Venta</th><th className="text-left px-3">Origen</th><th /></tr></thead>
           <tbody>{filas.map(f => { const x = porDia.get(f); return (

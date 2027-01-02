@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando';
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Calculator } from 'lucide-react';
@@ -26,7 +27,7 @@ export default function MovimientoCaja() {
   return (
     <>
       <div className="flex flex-wrap gap-2 items-end mb-4"><Field label="Desde"><input type="date" className="input" value={f.desde} onChange={e => setF({ ...f, desde: e.target.value })} /></Field><Field label="Hasta"><input type="date" className="input" value={f.hasta} onChange={e => setF({ ...f, hasta: e.target.value })} /></Field></div>
-      {error ? <Empty>{(error as Error).message}</Empty> : isLoading ? <p className="text-sm text-slate-500">Cargando…</p> : <>
+      {error ? <Empty>{(error as Error).message}</Empty> : isLoading ? <Cargando /> : <>
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 mb-5">{cajas.map(x => { const mon = monedaDe(x.caja), a = x.arqueo; return (
           <section key={x.caja} className="card p-4 text-sm">
             <div className="flex items-start justify-between gap-2 mb-2"><h2 className="font-semibold text-slate-800">{CAJAS[x.caja]}</h2>

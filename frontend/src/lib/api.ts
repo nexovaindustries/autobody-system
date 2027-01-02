@@ -249,8 +249,8 @@ class ApiMockClient {
       const page = Number(params.page || 1);
       const limit = Number(params.limit || 20);
 
-      // Fetch base quotations without relational joins
-      let baseQuery = supabase.from('quotations').select('*');
+      // Cliente y vehículo llegan en la misma consulta: una sola ida y vuelta
+      let baseQuery = supabase.from('quotations').select('*, cliente:customers(*), vehiculo:vehicles(*)');
 
       if (params.aseguradora) {
         baseQuery = baseQuery.eq('aseguradora', params.aseguradora);
@@ -262,34 +262,7 @@ class ApiMockClient {
       const { data: allItems, error } = await baseQuery.order('createdAt', { ascending: false });
       if (error) throw new Error(error.message);
 
-      let items: any[] = allItems || [];
-
-      // Batch fetch related customers and vehicles (avoids N+1 and FK requirements)
-      const clienteIds = [...new Set(items.map((q: any) => q.clienteId).filter(Boolean))];
-      const vehiculoIds = [...new Set(items.map((q: any) => q.vehiculoId).filter(Boolean))];
-
-      const [clientesRes, vehiculosRes] = await Promise.all([
-        clienteIds.length > 0
-          ? supabase.from('customers').select('*').in('id', clienteIds)
-          : Promise.resolve({ data: [] }),
-        vehiculoIds.length > 0
-          ? supabase.from('vehicles').select('*').in('id', vehiculoIds)
-          : Promise.resolve({ data: [] }),
-      ]);
-
-      const clienteMap: Record<string, any> = Object.fromEntries(
-        (clientesRes.data || []).map((c: any) => [c.id, c])
-      );
-      const vehiculoMap: Record<string, any> = Object.fromEntries(
-        (vehiculosRes.data || []).map((v: any) => [v.id, v])
-      );
-
-      // Enrich items with related data in memory
-      let enrichedItems = items.map((q: any) => ({
-        ...q,
-        cliente: clienteMap[q.clienteId] || null,
-        vehiculo: vehiculoMap[q.vehiculoId] || null,
-      }));
+      let enrichedItems: any[] = allItems || [];
 
       // Filter by search string after enrichment (can now search by client name and plate)
       if (params.search) {

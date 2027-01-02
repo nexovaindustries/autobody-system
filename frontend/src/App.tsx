@@ -3,28 +3,28 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import AppLayout from './pages/AppLayout';
 import LoginPage from './pages/LoginPage';
 import TrackingPortal from './components/tracking/TrackingPortal';
+import { Cargando, LimiteError } from './components/ui/Cargando';
+import { pantallas } from './lib/pantallas';
 
-// Cada módulo se descarga al abrirlo (la app carga rápido en la tablet)
-const DashboardPage = lazy(() => import('./pages/DashboardPage'));
-const RecepcionPage = lazy(() => import('./pages/RecepcionPage'));
-const QuotationsPage = lazy(() => import('./pages/QuotationsPage'));
-const OrdersPage = lazy(() => import('./pages/OrdersPage'));
-const GuardianiaPage = lazy(() => import('./pages/GuardianiaPage'));
-const PostventaPage = lazy(() => import('./pages/PostventaPage'));
-const CajaPage = lazy(() => import('./pages/CajaPage'));
-const ComprobantesPage = lazy(() => import('./pages/ComprobantesPage'));
-const ComprasPage = lazy(() => import('./pages/ComprasPage'));
-const AlmacenPage = lazy(() => import('./pages/AlmacenPage'));
-const ClientesPage = lazy(() => import('./pages/ClientesPage'));
-const ProveedoresPage = lazy(() => import('./pages/ProveedoresPage'));
-const ContabilidadPage = lazy(() => import('./pages/ContabilidadPage'));
-const PersonalPage = lazy(() => import('./pages/PersonalPage'));
-const BaremoPage = lazy(() => import('./pages/BaremoPage'));
-const ConfiguracionPage = lazy(() => import('./pages/ConfiguracionPage'));
-const UsersPage = lazy(() => import('./pages/UsersPage'));
+const DashboardPage = lazy(pantallas.dashboard);
+const RecepcionPage = lazy(pantallas.recepcion);
+const QuotationsPage = lazy(pantallas.cotizaciones);
+const OrdersPage = lazy(pantallas.ordenes);
+const GuardianiaPage = lazy(pantallas.guardiania);
+const PostventaPage = lazy(pantallas.postventa);
+const CajaPage = lazy(pantallas.caja);
+const ComprobantesPage = lazy(pantallas.comprobantes);
+const ComprasPage = lazy(pantallas.compras);
+const AlmacenPage = lazy(pantallas.almacen);
+const ClientesPage = lazy(pantallas.clientes);
+const ProveedoresPage = lazy(pantallas.proveedores);
+const ContabilidadPage = lazy(pantallas.contabilidad);
+const PersonalPage = lazy(pantallas.personal);
+const BaremoPage = lazy(pantallas.baremo);
+const ConfiguracionPage = lazy(pantallas.configuracion);
+const UsersPage = lazy(pantallas.usuarios);
 
-const Cargando = () => <div className="p-6 text-sm text-slate-500">Cargando…</div>;
-const S = (el: React.ReactNode) => <Suspense fallback={<Cargando />}>{el}</Suspense>;
+const S = (el: React.ReactNode) => <LimiteError><Suspense fallback={<Cargando className="p-4 md:p-6 max-w-7xl mx-auto" />}>{el}</Suspense></LimiteError>;
 
 export default function App() {
   return (

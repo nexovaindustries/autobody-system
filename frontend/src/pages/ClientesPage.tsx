@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando';
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
@@ -87,7 +88,7 @@ function DetalleCliente({ cli, puedeEditar, onClose, onEditar }: { cli: Cliente;
         </div>
       </div>
       {clases.length > 1 && <Tabs value={clase} onChange={setClase} opciones={[{ id: '', label: 'Todo' }, ...clases.map(c => ({ id: c, label: CLASES[c] ?? c }))]} />}
-      {error ? <Empty>{(error as Error).message}</Empty> : isLoading ? <p className="text-sm text-slate-500">Cargando…</p> : (
+      {error ? <Empty>{(error as Error).message}</Empty> : isLoading ? <Cargando /> : (
         <Tabla filas={filas.map((h, i) => ({ ...h, i }))} clave={(h: any) => String(h.i)} vacio="Sin historial con este cliente"
           columnas={[
             { titulo: 'Fecha', celda: (h: any) => fecha(h.fecha) },
@@ -139,7 +140,7 @@ export default function ClientesPage() {
           <option value="activos">Activos</option><option value="todos">Todos</option><option value="inactivos">Inactivos</option>
         </select>
       </div>
-      {error ? <Empty>{(error as Error).message}</Empty> : isLoading ? <p className="text-sm text-slate-500">Cargando…</p> : (
+      {error ? <Empty>{(error as Error).message}</Empty> : isLoading ? <Cargando /> : (
         <>
           <Tabla filas={filas} clave={c => c.id} onFila={c => setDetalle(c)} vacio="Ningún cliente coincide"
             columnas={[

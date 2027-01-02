@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando';
 import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
@@ -44,14 +45,14 @@ export default function Daot({ anio: anioInicial }: { anio: number }) {
         <button className="btn-secondary gap-1 ml-auto" disabled={!data.length} onClick={excel}><Download size={16} /> Excel</button>
       </div>
       <p className="text-xs text-slate-500 mb-3">El mínimo propuesto son 2 UIT por tercero al año: confírmelo con la norma vigente antes de declarar. Los recibos por honorarios no están separados. Las notas de crédito restan.</p>
-      {error ? <Empty>{(error as Error).message}</Empty> : isFetching ? <p className="text-sm text-slate-500">Cargando…</p> : (
+      {error ? <Empty>{(error as Error).message}</Empty> : isFetching ? <Cargando /> : (
         <Tabla filas={data.map((x, i) => ({ ...x, i }))} clave={(x: any) => String(x.i)} vacio={`Ningún ${quien.toLowerCase()} supera el mínimo`} onFila={resumen ? (x: any) => setVer(x) : undefined}
           columnas={[
             { titulo: 'Documento', celda: (x: any) => <span className="font-mono text-xs">{x.doc ?? '—'}</span> },
             { titulo: quien, celda: (x: any) => <span className="text-xs font-medium">{x.nombre ?? 'Sin nombre'}</span> },
             ...(resumen ? [{ titulo: 'Comprobantes', celda: (x: any) => x.comprobantes, className: 'text-right' }] : docs), ...montos]} />
       )}
-      {ver && <Modal title={`${ver.nombre ?? ver.doc} · ${aplicado.anio}`} onClose={() => setVer(null)} ancho="max-w-4xl">{cargando ? <p className="text-sm text-slate-500">Cargando…</p> : <Tabla filas={detalle.map((x, i) => ({ ...x, i }))} clave={(x: any) => String(x.i)} columnas={[...docs, ...montos]} />}</Modal>}
+      {ver && <Modal title={`${ver.nombre ?? ver.doc} · ${aplicado.anio}`} onClose={() => setVer(null)} ancho="max-w-4xl">{cargando ? <Cargando /> : <Tabla filas={detalle.map((x, i) => ({ ...x, i }))} clave={(x: any) => String(x.i)} columnas={[...docs, ...montos]} />}</Modal>}
     </>
   );
 }
