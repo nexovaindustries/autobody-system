@@ -7,6 +7,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { supabase } from '@/lib/supabase';
 import Sidebar, { MobileHeader, BottomNav } from '@/components/ui/Sidebar';
 import { BannerConexion, useVigilante } from '@/components/ui/SinInternet';
+import { BannerVersion, ZonaActualizable } from '@/components/ui/Actualizar';
 import { fijarUsuario, enLinea } from '@/lib/offline/red';
 
 export default function AppLayout() {
@@ -72,9 +73,10 @@ export default function AppLayout() {
       <Sidebar />
       <div className="flex-1 flex flex-col min-w-0">
         <MobileHeader />
+        <BannerVersion />
         <BannerConexion />
         {/* En celular se deja espacio para la barra de pestañas de abajo */}
-        <main className="flex-1 overflow-y-auto pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
+        <ZonaActualizable className="flex-1 overflow-y-auto pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
           {user?.clave_inicial ? (
             // Mientras use la clave inicial (cuenta nueva o restablecida) no puede usar el sistema: primero pone una propia
             <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="p-4 md:p-6 max-w-4xl mx-auto">
@@ -93,7 +95,7 @@ export default function AppLayout() {
               <Outlet />
             </motion.div>
           )}
-        </main>
+        </ZonaActualizable>
       </div>
       <BottomNav />
     </div>
