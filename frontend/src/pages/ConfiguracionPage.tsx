@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
-import { Save } from 'lucide-react';
+import { Save, KeyRound } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import MiCuenta from '@/components/cuenta/MiCuenta';
 import {
@@ -285,15 +285,72 @@ function Sunat({ editable }: { editable: boolean }) {
   );
 }
 
+/** Habla con la función "ruc"; el error llega como texto legible. */
+async function servicioRuc(body: { accion: 'clave_estado' } | { accion: 'clave_guardar'; clave: string }) {
+  const { data, error } = await supabase.functions.invoke('ruc', { body });
+  if (error || !data) throw new Error('No se pudo conectar con el servicio. Intente de nuevo');
+  if (data.error) throw new Error(data.error);
+  return data as { guardada: boolean; fecha: string | null; probada?: boolean };
+}
+
+/** Clave del servicio de consulta de RUC: se pega una vez, se guarda cifrada en el servidor y no vuelve al navegador. */
+function ConsultaRuc() {
+  const qc = useQueryClient();
+  const { data: estado, error, isFetching, refetch } = useQuery({ queryKey: ['ruc-clave'], queryFn: () => servicioRuc({ accion: 'clave_estado' }) });
+  const [clave, setClave] = useState(''), [cambiar, setCambiar] = useState(false), [ocupado, setOcupado] = useState(false);
+  const limpia = clave.trim();
+  // Sin useMutation: React Query dejaría la clave en su memoria después de guardarla
+  const guardar = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (ocupado || limpia.length < 10) return;
+    setOcupado(true);
+    try {
+      const r = await servicioRuc({ accion: 'clave_guardar', clave: limpia });
+      setClave(''); setCambiar(false);
+      qc.setQueryData(['ruc-clave'], { guardada: r.guardada, fecha: r.fecha });
+      if (r.probada) toast.success('Clave guardada y funcionando');
+      else toast('Clave guardada, pero el servicio no respondió a la prueba. Valide un RUC en unos minutos.', { duration: 8000 });
+    } catch (err: any) { toast.error(err.message); } finally { setOcupado(false); }
+  };
+  return (
+    <div className="card p-4 text-sm max-w-xl">
+      <p className="font-semibold mb-1">Consulta de RUC</p>
+      <p className="text-xs text-slate-500 mb-3">Activa el botón «Validar en SUNAT» de clientes, proveedores y compras. La clave se saca en decolecta.com.</p>
+      {error && !estado ? (
+        <div className="flex flex-wrap items-center gap-2"><p className="text-red-600">{(error as Error).message}</p><button type="button" className="btn-secondary" disabled={isFetching} onClick={() => refetch()}>Reintentar</button></div>
+      ) : !estado ? <p className="text-slate-500">Consultando…</p> : (<>
+        <p className="flex flex-wrap items-center gap-2">
+          <Badge tono={estado.guardada ? 'verde' : 'rojo'}>{estado.guardada ? 'Clave guardada' : 'Sin clave'}</Badge>
+          {estado.fecha && <span className="text-slate-600">el {fechaHora(estado.fecha)}</span>}
+        </p>
+        {estado.guardada && !cambiar ? <button type="button" className="btn-secondary mt-3" onClick={() => setCambiar(true)}>Reemplazar clave</button> : (
+          <form className="flex flex-col gap-3 mt-3" autoComplete="off" onSubmit={guardar}>
+            <Field label={estado.guardada ? 'Clave nueva' : 'Clave del servicio'}>
+              <input className="input font-mono" type="password" name="clave-servicio-ruc" autoComplete="new-password" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+                placeholder="Mantenga presionado y elija Pegar" value={clave} onChange={e => setClave(e.target.value)} />
+            </Field>
+            <p className="text-xs text-slate-500">Se guarda cifrada en el servidor. Después nadie puede verla, solo reemplazarla.</p>
+            <div className="flex flex-wrap justify-end gap-2">
+              {cambiar && <button type="button" className="btn-secondary" disabled={ocupado} onClick={() => { setClave(''); setCambiar(false); }}>Cancelar</button>}
+              <button className="btn-primary gap-2" disabled={ocupado || limpia.length < 10}><KeyRound size={16} /> {ocupado ? 'Probando la clave…' : 'Guardar clave'}</button>
+            </div>
+          </form>
+        )}
+      </>)}
+    </div>
+  );
+}
+
 export default function ConfiguracionPage() {
   const rol = useAuthStore(s => s.user?.role);
   const claveInicial = useAuthStore(s => s.user?.clave_inicial);
   // Las pestañas del taller las ve quien ya las veía; "Mi cuenta" la ven todos (y abre ahí si aún usa la clave inicial)
   const veTaller = puede(rol, ['GERENCIA', 'CONTABILIDAD', 'VENTAS']);
-  const [tab, setTab] = useState<'cuenta' | 'tarifas' | 'correlativos' | 'pagadores' | 'metas' | 'sunat'>(veTaller && !claveInicial ? 'tarifas' : 'cuenta');
+  const [tab, setTab] = useState<'cuenta' | 'tarifas' | 'correlativos' | 'pagadores' | 'metas' | 'sunat' | 'ruc'>(veTaller && !claveInicial ? 'tarifas' : 'cuenta');
   const editable = puede(rol, ['GERENCIA']);
   const opciones = [
     ...(veTaller ? [{ id: 'tarifas' as const, label: 'Tarifas y tiempos' }, { id: 'correlativos' as const, label: 'Correlativos' }, { id: 'pagadores' as const, label: 'Aseguradoras y flotas' }, { id: 'metas' as const, label: 'Metas' }, { id: 'sunat' as const, label: 'SUNAT' }] : []),
+    ...(editable ? [{ id: 'ruc' as const, label: 'Consulta RUC' }] : []),
     { id: 'cuenta' as const, label: 'Mi cuenta' },
   ];
   return (
@@ -306,6 +363,7 @@ export default function ConfiguracionPage() {
       {veTaller && tab === 'pagadores' && <Pagadores editable={editable} />}
       {veTaller && tab === 'metas' && <Metas editable={editable} />}
       {veTaller && tab === 'sunat' && <Sunat editable={editable} />}
+      {editable && tab === 'ruc' && <ConsultaRuc />}
     </Page>
   );
 }
