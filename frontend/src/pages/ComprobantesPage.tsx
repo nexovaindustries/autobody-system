@@ -296,10 +296,15 @@ export default function ComprobantesPage() {
   });
   const [anular, setAnular] = useState<any | null>(null);
 
+  // El almacén entrega los XML como texto y Windows los guarda como .txt: aquí se baja el archivo y se guarda con su nombre y tipo reales
   const abrirArchivo = async (path: string) => {
-    const { data, error } = await supabase.storage.from('cpe').createSignedUrl(path, 120, { download: true });
-    if (error || !data) return toast.error('No se pudo abrir el archivo');
-    window.open(data.signedUrl, '_blank');
+    const { data, error } = await supabase.storage.from('cpe').download(path);
+    if (error || !data) return toast.error('No se pudo descargar el archivo');
+    const url = URL.createObjectURL(new Blob([data], { type: path.endsWith('.xml') ? 'application/xml' : 'application/zip' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = path.split('/').pop()!;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
   };
   const verImpreso = async (f: any) => {
     const [{ data: items }, refQ] = await Promise.all([
