@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
 import { invocarUsuarios } from '@/lib/api';
+import { VersionApp } from '@/components/ui/Actualizar';
 import { useAuthStore } from '@/stores/authStore';
 import { Field, Badge } from '@/components/ui/kit';
 
@@ -50,6 +51,7 @@ export default function MiCuenta() {
         <label className="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" checked={ver} onChange={e => setVer(e.target.checked)} /> Mostrar las claves</label>
         <button className="btn-primary" disabled={!listo || cambiar.isPending}>{cambiar.isPending ? 'Guardando…' : 'Cambiar mi clave'}</button>
       </form>
+      <div className="lg:col-span-2"><VersionApp /></div>
     </div>
   );
 }

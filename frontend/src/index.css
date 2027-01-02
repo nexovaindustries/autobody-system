@@ -7,6 +7,10 @@
     -webkit-tap-highlight-color: transparent;
   }
 
+  html, body {
+    overscroll-behavior-y: none;
+  }
+
   body {
     @apply bg-surface-950 text-slate-800 antialiased;
   }

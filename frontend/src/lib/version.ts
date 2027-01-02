@@ -10,6 +10,9 @@ const conLimite = <T,>(p: Promise<T>, ms: number) => Promise.race([p, new Promis
 
 // ¿Se escribió algo en la pantalla actual? Solo sirve para preguntar antes de recargar
 let escrito = false;
+// ¿Ya se tocó algo desde que abrió? Mientras no, la versión nueva entra sola
+let tocado = false;
+const abierta = Date.now();
 let ultimaBusqueda = Date.now();
 
 /** Busca si hay versión nueva y espera a que termine de instalarse. */
@@ -39,8 +42,16 @@ export function iniciarVersion() {
     window.location.reload();
   });
   if (!sw) return;
+  for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, () => { tocado = true; }, true);
   let habia = !!sw.controller;   // la primera instalación no es una versión nueva
-  sw.addEventListener('controllerchange', () => { if (habia) useVersion.setState({ nueva: true }); habia = true; });
+  sw.addEventListener('controllerchange', () => {
+    if (habia) {
+      useVersion.setState({ nueva: true });
+      // Recién abierta y sin tocar: se cambia sola. Si ya la están usando, sale el aviso
+      if (!tocado && Date.now() - abierta < 30_000) window.location.reload();
+    }
+    habia = true;
+  });
   // La app instalada suele quedar abierta días: se busca al volver a ella y cada 30 minutos
   const revisar = () => { if (document.visibilityState === 'visible' && enLinea() && Date.now() - ultimaBusqueda > 60_000) void buscar().catch(() => { /* se busca otra vez luego */ }); };
   document.addEventListener('visibilitychange', revisar);

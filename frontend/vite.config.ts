@@ -5,6 +5,7 @@ import path from 'path';
 
 export default defineConfig({
   base: './',
+  define: { __VERSION_APP__: JSON.stringify(new Intl.DateTimeFormat('es-PE', { dateStyle: 'short', timeStyle: 'short', hour12: false, timeZone: 'America/Lima' }).format(new Date())) },
   plugins: [
     react(),
     VitePWA({
